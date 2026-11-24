@@ -16,6 +16,7 @@ from claude_state import ClaudeState
 
 MAX_FEED_BYTES = 8192
 MAX_DISKS = 5
+MAX_VOLUMES = 3  # listed under their ZFS pool
 MIN_DISK_BYTES = 5e9  # hides /boot and friends
 TREND_POINTS = 30
 TREND_STEP_S = 120
@@ -51,7 +52,7 @@ def _disks(size_result, avail_result):
     """One row per ZFS pool or device. Datasets in a pool share the same free space, so a pool is
     its datasets' combined use against that one free amount."""
     avail = _by_mount(avail_result)
-    rows = {}
+    rows, volumes = {}, {}
     for (device, mount), (size, fstype) in _by_mount(size_result).items():
         if (device, mount) not in avail or not (math.isfinite(size) and size > 0):
             continue
@@ -60,14 +61,21 @@ def _disks(size_result, avail_result):
             continue
         used = size - free
         if fstype == "zfs":
-            pool = device.split("/")[0]
+            pool, _, volume = device.partition("/")
+            if volume and size > 0:
+                volumes.setdefault(pool, []).append(
+                    {"mount": volume[:32], "pct": round(100 * used / size, 1), "sub": True})
             old = rows.get(pool, {"label": pool, "used": 0, "free": 0})
             rows[pool] = {"label": pool, "used": old["used"] + used, "free": max(old["free"], free)}
         elif device not in rows or len(mount) < len(rows[device]["label"]):
             rows[device] = {"label": mount, "used": used, "free": free}
     big = [r for r in rows.values() if r["used"] + r["free"] >= MIN_DISK_BYTES]
-    out = [{"mount": r["label"][:32], "pct": round(100 * r["used"] / (r["used"] + r["free"]), 1)} for r in big]
-    return sorted(out, key=lambda r: -r["pct"])[:MAX_DISKS]
+    big.sort(key=lambda r: -r["used"] / (r["used"] + r["free"]))
+    out = []
+    for r in big[:MAX_DISKS]:
+        out.append({"mount": r["label"][:32], "pct": round(100 * r["used"] / (r["used"] + r["free"]), 1)})
+        out += sorted(volumes.get(r["label"], []), key=lambda v: -v["pct"])[:MAX_VOLUMES]
+    return out
 
 
 def _series(result):

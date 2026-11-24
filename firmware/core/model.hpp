@@ -7,12 +7,19 @@
 struct Disk {
   std::string mount;
   float pct;
+  bool sub = false;  // a volume inside the pool listed above it
 };
 
 struct Alert {
   std::string screen;
   bool crit;
   std::string text;
+};
+
+struct Claude {
+  std::string state;  // running, waiting, idle or unknown
+  int running = 0, waiting = 0;
+  std::optional<float> five_pct, five_reset_s, week_pct, week_reset_s, age_s;
 };
 
 using Trend = std::vector<std::optional<float>>;
@@ -24,6 +31,7 @@ struct Model {
   std::vector<Disk> disks;
   Trend trend_cpu, trend_mem, trend_rx, trend_tx, trend_read, trend_write;
   std::vector<Alert> alerts;
+  std::optional<Claude> claude;
 };
 
 constexpr uint32_t kStaleMs = 60000;

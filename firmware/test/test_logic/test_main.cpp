@@ -3,6 +3,7 @@
 #include <cstring>
 #include <string>
 
+#include "claude_notify.hpp"
 #include "feed_parse.hpp"
 #include "model.hpp"
 #include "nav.hpp"
@@ -58,6 +59,21 @@ void test_nav_escalation_recaptures(){ Nav n=nav3(); std::vector<Alert> w{{"disk
 void test_nav_ignores_alert_for_unknown_screen(){ Nav n=nav3(); std::vector<Alert> a{{"gone",true,"x"}}; TEST_ASSERT_EQUAL(0,n.tick(0,a)); }
 void test_nav_without_auto_cycle_stays(){ Nav n=nav3(false); n.tick(0,kNone); TEST_ASSERT_EQUAL(0,n.tick(500000,kNone)); }
 
+void test_feed_claude(){ Model m; parse(kFeed,m); TEST_ASSERT_FALSE(m.claude.has_value());
+  TEST_ASSERT_TRUE(parse(swapped("\"v\":1","\"v\":1,\"claude\":{\"state\":\"running\",\"running\":2,\"waiting\":0,\"five_pct\":42,\"five_reset_s\":60,\"week_pct\":null}"),m));
+  TEST_ASSERT_EQUAL_STRING("running",m.claude->state.c_str()); TEST_ASSERT_EQUAL(2,m.claude->running); TEST_ASSERT_EQUAL_FLOAT(42.f,*m.claude->five_pct); TEST_ASSERT_FALSE(m.claude->week_pct.has_value()); }
+void test_feed_disk_sub(){ Model m; parse(swapped("\"pct\":71.0","\"pct\":71.0,\"sub\":true"),m); TEST_ASSERT_TRUE(m.disks[0].sub); }
+void test_nav_manual_ignores_alerts(){ Nav n=nav3(false); std::vector<Alert> a{{"disks",true,"x"}}; TEST_ASSERT_EQUAL(0,n.tick(0,a)); n.tap(1); TEST_ASSERT_EQUAL(1,n.tick(99999,a)); }
+
+static Claude cl(int running,int waiting){ Claude c; c.running=running; c.waiting=waiting; return c; }
+#define IS(want,got) TEST_ASSERT_TRUE(Notice::want==(got))
+void test_notice_quiet_at_start(){ ClaudeNotifier n; IS(None,n.tick(0,cl(0,0))); IS(None,n.tick(1,cl(1,0))); }
+void test_notice_finished_for_60s(){ ClaudeNotifier n; n.tick(0,cl(1,0)); IS(Finished,n.tick(10,cl(0,0))); IS(Finished,n.tick(60009,cl(0,0))); IS(None,n.tick(60010,cl(0,0))); }
+void test_notice_finished_clears_when_work_resumes(){ ClaudeNotifier n; n.tick(0,cl(1,0)); n.tick(1,cl(0,0)); IS(None,n.tick(2,cl(1,0))); }
+void test_notice_waiting_until_answered(){ ClaudeNotifier n; n.tick(0,cl(1,0)); IS(Waiting,n.tick(1,cl(0,1))); IS(Waiting,n.tick(999999,cl(0,1))); IS(None,n.tick(1000000,cl(1,0))); }
+void test_notice_dismiss(){ ClaudeNotifier n; n.tick(0,cl(1,0)); n.tick(1,cl(0,1)); n.dismiss(); IS(None,n.tick(2,cl(0,1))); IS(Waiting,n.tick(3,cl(0,2))); }
+void test_notice_one_of_two_finishes(){ ClaudeNotifier n; n.tick(0,cl(2,0)); IS(Finished,n.tick(1,cl(1,0))); n.dismiss(); IS(None,n.tick(2,cl(1,0))); }
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_wifi_enough_without_feed);
@@ -91,5 +107,14 @@ int main() {
   RUN_TEST(test_nav_escalation_recaptures);
   RUN_TEST(test_nav_ignores_alert_for_unknown_screen);
   RUN_TEST(test_nav_without_auto_cycle_stays);
+  RUN_TEST(test_feed_claude);
+  RUN_TEST(test_feed_disk_sub);
+  RUN_TEST(test_nav_manual_ignores_alerts);
+  RUN_TEST(test_notice_quiet_at_start);
+  RUN_TEST(test_notice_finished_for_60s);
+  RUN_TEST(test_notice_finished_clears_when_work_resumes);
+  RUN_TEST(test_notice_waiting_until_answered);
+  RUN_TEST(test_notice_dismiss);
+  RUN_TEST(test_notice_one_of_two_finishes);
   return UNITY_END();
 }

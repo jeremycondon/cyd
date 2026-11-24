@@ -93,12 +93,16 @@ class Disks(unittest.TestCase):
         self.assertEqual(self.disks(
             fs(800 * GB, 700 * GB, "tank", "/tank", "zfs"),
             fs(900 * GB, 700 * GB, "tank/media/tv", "/tank/media/tv", "zfs"),
-        ), [{"mount": "tank", "pct": 30.0}])
+        ), [{"mount": "tank", "pct": 30.0}, {"mount": "media/tv", "pct": 22.2, "sub": True}])
 
     def test_two_pools_stay_separate(self):
         self.assertEqual([d["mount"] for d in self.disks(
             fs(100 * GB, 10 * GB, "tank", "/tank", "zfs"),
-            fs(100 * GB, 50 * GB, "fast/vm", "/fast/vm", "zfs"))], ["tank", "fast"])
+            fs(100 * GB, 50 * GB, "fast/vm", "/fast/vm", "zfs"))], ["tank", "fast", "vm"])
+
+    def test_only_the_three_fullest_volumes_are_listed(self):
+        rows = [fs((700 + u) * GB, 700 * GB, f"tank/v{u}", f"/tank/v{u}", "zfs") for u in (10, 50, 30, 40, 20)]
+        self.assertEqual([d["mount"] for d in self.disks(*rows)], ["tank", "v50", "v40", "v30"])
 
     def test_same_device_mounted_twice_is_one_row(self):
         self.assertEqual(self.disks(ROOT, fs(100 * GB, 29 * GB, "/dev/sda2", "/var/lib/x")),

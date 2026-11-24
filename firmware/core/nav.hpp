@@ -20,6 +20,7 @@ class Nav {
     std::set<Key> present;
     const Alert* best = nullptr;
     for (const Alert& a : alerts) {
+      if (!auto_cycle_) break;  // a manual device stays where it was left
       if (index_of(a.screen) == screens_.size()) continue;
       Key key{a.screen, a.crit};
       present.insert(key);
