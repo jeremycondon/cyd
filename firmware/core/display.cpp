@@ -3,7 +3,7 @@
 #include <Arduino.h>
 #include <lvgl.h>
 
-#include BOARD_HEADER
+#include "board.hpp"
 
 namespace {
 constexpr int kWidth = 320, kHeight = 240, kLines = 24;
