@@ -62,7 +62,7 @@ void status(const char* text) {
 }
 
 void toggle_theme() {
-  theme = other_theme(theme);
+  theme = next_theme(theme);
   Preferences p;
   p.begin("cyd", false);
   p.putString("theme", theme->name);
@@ -75,8 +75,8 @@ void load_theme() {
   p.begin("cyd", false);
   String saved = p.getString("theme", package.theme->name);
   p.end();
-  if (saved == kAmberTheme.name) theme = &kAmberTheme;
-  if (saved == kDarkTheme.name) theme = &kDarkTheme;
+  for (const Theme* t : kThemes)
+    if (saved == t->name) theme = t;
 }
 
 void update_progress(int percent) {

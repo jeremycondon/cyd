@@ -77,7 +77,7 @@ void update(const Model& m) {
     lv_label_set_text(banner_text, LV_SYMBOL_OK " All good");
   } else {
     lv_obj_set_style_bg_color(banner, ui::c(m.alerts[0].crit ? th->crit : th->warn), 0);
-    lv_obj_set_style_text_color(banner_text, lv_color_black(), 0);
+    lv_obj_set_style_text_color(banner_text, ui::c(m.alerts[0].crit && th->sun ? 0xFFFFFF : th->on_alert), 0);
     lv_label_set_text(banner_text, (LV_SYMBOL_WARNING " " + m.alerts[0].text).c_str());
   }
 }

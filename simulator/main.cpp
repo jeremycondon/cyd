@@ -58,7 +58,7 @@ static void show(int i, bool alert) {  // i < 0: no data
 static int current = 0;
 static bool alert_on = false;
 static void toggle() {
-  theme = other_theme(theme);
+  theme = next_theme(theme);
   show(current, alert_on);
 }
 
@@ -92,15 +92,16 @@ int main(int argc, char** argv) {
     };
     show(0, false);
     tap(160, 100);
-    if (theme != &kDarkTheme) return 1;
-    tap(296, 22);
-    if (theme != &kAmberTheme) return 2;
-    tap(296, 22);
-    return theme == &kDarkTheme ? 0 : 3;
+    if (theme != kThemes[0]) return 1;
+    for (size_t i = 1; i <= kThemeCount; i++) {
+      tap(296, 22);
+      if (theme != kThemes[i % kThemeCount]) return 2;
+    }
+    return 0;
   }
 
   if (argc == 3 && std::string(argv[1]) == "--shots") {
-    for (const Theme* t : {&kDarkTheme, &kAmberTheme}) {
+    for (const Theme* t : kThemes) {
       theme = t;
       auto save = [&](const std::string& n) {
         SDL_SaveBMP(surface(), (std::string(argv[2]) + "/" + t->name + "-" + n + ".bmp").c_str());
@@ -133,7 +134,7 @@ int main(int argc, char** argv) {
       if (k >= SDLK_1 && k < SDLK_1 + (int)pkg.screens.size()) current = k - SDLK_1;
       if (k == SDLK_n) current = -1;
       if (k == SDLK_a) alert_on = !alert_on;
-      if (k == SDLK_t) theme = other_theme(theme);
+      if (k == SDLK_t) theme = next_theme(theme);
       show(current, alert_on);
     }
     lv_timer_handler();
