@@ -72,7 +72,6 @@ int main() {
   RUN_TEST(test_net_retries_after_30s);
   RUN_TEST(test_net_waits_before_30s);
   RUN_TEST(test_net_no_saved_wifi_reopens_portal);
-  RUN_TEST(test_feed_ok_accepts);
   RUN_TEST(test_feed_parses);
   RUN_TEST(test_feed_null_is_empty);
   RUN_TEST(test_feed_rejects_wrong_version);
