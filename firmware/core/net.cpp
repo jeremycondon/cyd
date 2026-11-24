@@ -130,5 +130,11 @@ void net_poll() {
   }
 }
 
-bool net_connected() { return WiFi.status() == WL_CONNECTED; }
+bool net_connected() {
+#ifdef OTA_TEST_NO_WIFI
+  return false;  // build flag for the rollback check
+#else
+  return WiFi.status() == WL_CONNECTED;
+#endif
+}
 bool net_portal_open() { return wm.getConfigPortalActive(); }

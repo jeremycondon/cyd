@@ -3,3 +3,4 @@
 firmware/secrets.ini
 .superpowers/
 .DS_Store
+firmware/core/version.gen.h
