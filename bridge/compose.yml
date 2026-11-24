@@ -1,0 +1,16 @@
+name: cyd-bridge
+services:
+  bridge:
+    build: .
+    restart: unless-stopped
+    environment:
+      PROMETHEUS_URL: ${PROMETHEUS_URL:-http://prometheus:9090}
+    ports:
+      - "8787:8787"
+    networks: [prom]
+    read_only: true
+    cap_drop: [ALL]
+networks:
+  prom:
+    external: true
+    name: ${PROM_NETWORK:?set PROM_NETWORK in .env}
