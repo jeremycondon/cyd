@@ -15,12 +15,14 @@ struct Alert {
   std::string text;
 };
 
+using Trend = std::vector<std::optional<float>>;
+
 // Empty optionals mean "unknown" and draw as "--", never 0.
 struct Model {
   std::string host;
-  std::optional<float> cpu, mem, load1, uptime_s, rx_bps, tx_bps;
+  std::optional<float> cpu, mem, load1, uptime_s, rx_bps, tx_bps, read_bps, write_bps;
   std::vector<Disk> disks;
-  std::vector<std::optional<float>> trend_cpu, trend_mem;
+  Trend trend_cpu, trend_mem, trend_rx, trend_tx, trend_read, trend_write;
   std::vector<Alert> alerts;
 };
 

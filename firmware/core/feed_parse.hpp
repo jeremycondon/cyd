@@ -29,8 +29,17 @@ inline bool parse_feed(const char* data, size_t len, Model& out) {
   m.tx_bps = number(doc["net"]["tx_bps"]);
   for (JsonVariantConst d : doc["disks"].as<JsonArrayConst>())
     if (auto pct = number(d["pct"])) m.disks.push_back({text(d["mount"]), *pct});
-  for (JsonVariantConst v : doc["trend"]["cpu"].as<JsonArrayConst>()) m.trend_cpu.push_back(number(v));
-  for (JsonVariantConst v : doc["trend"]["mem"].as<JsonArrayConst>()) m.trend_mem.push_back(number(v));
+  m.read_bps = number(doc["disk_io"]["read_bps"]);
+  m.write_bps = number(doc["disk_io"]["write_bps"]);
+  auto trend = [&](const char* key, Trend& out) {
+    for (JsonVariantConst v : doc["trend"][key].as<JsonArrayConst>()) out.push_back(number(v));
+  };
+  trend("cpu", m.trend_cpu);
+  trend("mem", m.trend_mem);
+  trend("rx", m.trend_rx);
+  trend("tx", m.trend_tx);
+  trend("read", m.trend_read);
+  trend("write", m.trend_write);
   for (JsonVariantConst a : doc["alerts"].as<JsonArrayConst>())
     m.alerts.push_back({text(a["screen"]), text(a["sev"]) == "crit", text(a["text"])});
   out = std::move(m);

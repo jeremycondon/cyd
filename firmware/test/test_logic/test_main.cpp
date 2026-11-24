@@ -32,12 +32,13 @@ void test_net_waits_before_30s(){ TEST_ASSERT_TRUE(net_step(false,false,true,299
 void test_net_no_saved_wifi_reopens_portal(){ TEST_ASSERT_TRUE(net_step(false,false,false,0)==NetAction::OpenPortal); }
 
 static const char* kFeed = R"({"v":1,"ok":true,"host":"tank","cpu":34.2,"mem":null,"load1":0.8,"uptime_s":1209600,
-"disks":[{"mount":"/","pct":71.0}],"net":{"rx_bps":1200000,"tx_bps":80000},
-"trend":{"cpu":[12.0,null],"mem":[60.0]},"alerts":[{"screen":"disks","sev":"crit","text":"/data 96%"}]})";
+"disks":[{"mount":"/","pct":71.0}],"net":{"rx_bps":1200000,"tx_bps":80000},"disk_io":{"read_bps":5000,"write_bps":null},
+"trend":{"cpu":[12.0,null],"mem":[60.0],"rx":[1],"tx":[2,3],"read":[4],"write":[5]},"alerts":[{"screen":"disks","sev":"crit","text":"/data 96%"}]})";
 static bool parse(const std::string& s, Model& m) { return parse_feed(s.data(), s.size(), m); }
 static std::string swapped(const char* a, const char* b) { std::string s = kFeed; return s.replace(s.find(a), strlen(a), b); }
 
 void test_feed_parses(){ Model m; TEST_ASSERT_TRUE(parse(kFeed,m)); TEST_ASSERT_EQUAL_STRING("tank",m.host.c_str()); TEST_ASSERT_EQUAL_FLOAT(34.2f,*m.cpu); TEST_ASSERT_EQUAL(1,m.disks.size()); TEST_ASSERT_EQUAL_FLOAT(71.0f,m.disks[0].pct); TEST_ASSERT_EQUAL(2,m.trend_cpu.size()); TEST_ASSERT_TRUE(m.alerts[0].crit); }
+void test_feed_io(){ Model m; parse(kFeed,m); TEST_ASSERT_EQUAL_FLOAT(5000.f,*m.read_bps); TEST_ASSERT_FALSE(m.write_bps.has_value()); TEST_ASSERT_EQUAL(2,m.trend_tx.size()); TEST_ASSERT_EQUAL_FLOAT(5.f,*m.trend_write[0]); }
 void test_feed_null_is_empty(){ Model m; parse(kFeed,m); TEST_ASSERT_FALSE(m.mem.has_value()); TEST_ASSERT_FALSE(m.trend_cpu[1].has_value()); }
 static void rejects(const std::string& s){ Model m; m.host="old"; TEST_ASSERT_FALSE(parse(s,m)); TEST_ASSERT_EQUAL_STRING("old",m.host.c_str()); }
 void test_feed_rejects_wrong_version(){ rejects(swapped("\"v\":1","\"v\":2")); }
@@ -75,6 +76,7 @@ int main() {
   RUN_TEST(test_net_waits_before_30s);
   RUN_TEST(test_net_no_saved_wifi_reopens_portal);
   RUN_TEST(test_feed_parses);
+  RUN_TEST(test_feed_io);
   RUN_TEST(test_feed_null_is_empty);
   RUN_TEST(test_feed_rejects_wrong_version);
   RUN_TEST(test_feed_rejects_not_ok);

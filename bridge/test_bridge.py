@@ -13,9 +13,19 @@ def vec(value, **labels):
     return [{"metric": labels, "value": [0, str(value)]}]
 
 
+GB = 1e9
+
+
+def fs(size, avail, device, mount, fstype="ext4"):
+    return {"device": device, "mountpoint": mount, "fstype": fstype, "size": size, "avail": avail}
+
+
+ROOT = fs(100 * GB, 29 * GB, "/dev/sda2", "/")
+
+
 def fake(overrides=None, disks=None):
     overrides = overrides or {}
-    disks = disks or [("/", 71.0)]
+    disks = disks or [ROOT]
 
     def query(promql):
         for key, result in overrides.items():
@@ -28,7 +38,8 @@ def fake(overrides=None, disks=None):
         if "node_memory" in promql:
             return vec(61.0)
         if "node_filesystem" in promql:
-            return [r for m, p in disks for r in vec(p, mountpoint=m)]
+            key = "size" if "size_bytes" in promql else "avail"
+            return [r for d in disks for r in vec(d[key], **{k: d[k] for k in ("device", "mountpoint", "fstype")})]
         return vec(5)
 
     return query
@@ -65,12 +76,44 @@ class BuildFeed(unittest.TestCase):
         self.assertFalse(build_feed(broken, broken, CONFIG)["ok"])
 
     def test_many_mounts_stay_under_the_limit(self):
-        disks = [("/mnt/" + "x" * 60 + str(i), i * 2.0) for i in range(40)]
+        disks = [fs(100 * GB, (100 - i * 2) * GB, f"/dev/sd{i}", "/mnt/" + "x" * 60 + str(i)) for i in range(40)]
         f = build_feed(fake(disks=disks), query_range, CONFIG)
-        self.assertEqual(len(f["disks"]), 8)
+        self.assertEqual(len(f["disks"]), 5)
         self.assertEqual(f["disks"][0]["pct"], 78.0)
         self.assertLess(len(encode_feed(f)), MAX_FEED_BYTES)
         json.loads(encode_feed(f))
+
+
+class Disks(unittest.TestCase):
+    def disks(self, *rows):
+        return build_feed(fake(disks=list(rows)), query_range, CONFIG)["disks"]
+
+    def test_zfs_datasets_become_one_pool_row(self):
+        # 300 used in total, 700 still free and shared by every dataset
+        self.assertEqual(self.disks(
+            fs(800 * GB, 700 * GB, "tank", "/tank", "zfs"),
+            fs(900 * GB, 700 * GB, "tank/media/tv", "/tank/media/tv", "zfs"),
+        ), [{"mount": "tank", "pct": 30.0}])
+
+    def test_two_pools_stay_separate(self):
+        self.assertEqual([d["mount"] for d in self.disks(
+            fs(100 * GB, 10 * GB, "tank", "/tank", "zfs"),
+            fs(100 * GB, 50 * GB, "fast/vm", "/fast/vm", "zfs"))], ["tank", "fast"])
+
+    def test_same_device_mounted_twice_is_one_row(self):
+        self.assertEqual(self.disks(ROOT, fs(100 * GB, 29 * GB, "/dev/sda2", "/var/lib/x")),
+                         [{"mount": "/", "pct": 71.0}])
+
+    def test_small_boot_partitions_are_hidden(self):
+        self.assertEqual(len(self.disks(ROOT, fs(1 * GB, 0.1 * GB, "/dev/sda1", "/boot"))), 1)
+
+
+class Io(unittest.TestCase):
+    def test_disk_and_network_rates(self):
+        f = build_feed(fake({"node_disk_read": vec(1000), "node_disk_written": vec(2000)}), query_range, CONFIG)
+        self.assertEqual(f["disk_io"], {"read_bps": 1000.0, "write_bps": 2000.0})
+        for k in ("rx", "tx", "read", "write"):
+            self.assertEqual(len(f["trend"][k]), 30)
 
 
 class Alerts(unittest.TestCase):

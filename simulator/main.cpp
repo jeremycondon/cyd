@@ -1,4 +1,4 @@
-// Mac preview of the device screens. Keys: 1-3 screen, T theme, N no data, A sample alert, Q quit.
+// Mac preview of the device screens. Keys: 1-4 screen, T theme, N no data, A sample alert, Q quit.
 // `--shots DIR` writes a BMP of every screen in both themes and exits.
 #include <SDL2/SDL.h>
 #include <lvgl.h>
@@ -25,13 +25,20 @@ static Model sample(bool alert) {
   m.host = "tank";
   m.cpu = 34.2f, m.mem = 61.0f, m.load1 = 0.8f, m.uptime_s = 1209600.f;
   m.rx_bps = 1200000.f, m.tx_bps = 80000.f;
-  m.disks = {{"/data", alert ? 96.f : 78.f}, {"/", 71.f}, {"/mnt/backup-archive", 42.f}, {"/boot", 18.f}};
+  m.read_bps = 4200000.f, m.write_bps = 900000.f;
+  m.disks = {{"tank", alert ? 96.f : 64.f}, {"/", 20.f}};
   for (int i = 0; i < 30; i++) {
     m.trend_cpu.push_back(30 + 18 * std::sin(i * .5f) + (i % 7) * 3);
     m.trend_mem.push_back(58 + i * .1f);
   }
+  for (int i = 0; i < 30; i++) {
+    m.trend_rx.push_back(1.2e6f + 8e5f * std::sin(i * .6f));
+    m.trend_tx.push_back(4e5f + 3e5f * std::cos(i * .4f));
+    m.trend_read.push_back(i > 18 && i < 23 ? 9e6f : 1e6f);
+    m.trend_write.push_back(6e5f + 5e5f * std::sin(i * .3f));
+  }
   m.trend_cpu[12].reset();
-  if (alert) m.alerts = {{"disks", true, "/data 96%"}};
+  if (alert) m.alerts = {{"disks", true, "tank 96%"}};
   return m;
 }
 
@@ -130,7 +137,7 @@ int main(int argc, char** argv) {
       };
       for (size_t i = 0; i < pkg.screens.size(); i++) show(i, false), save(pkg.screens[i].id);
       show(0, true), save("overview-alert");
-      show(2, true), save("disks-alert");
+      show(3, true), save("disks-alert");
       show(-1, false), save("nodata");
       show(0, false);
       mouse_x = 10, mouse_y = 120, mouse_down = true;

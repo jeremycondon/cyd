@@ -1,21 +1,21 @@
 #include "ui.hpp"
 
 namespace {
-constexpr int kRows = 8;
+constexpr int kRows = 5  /* the bridge sends at most 5 */;
 const Theme* th;
 lv_obj_t *row[kRows], *name[kRows], *bars[kRows], *pct[kRows], *empty;
 
 void create(lv_obj_t* p, const Theme& t) {
   th = &t;
   for (int i = 0; i < kRows; i++) {
-    row[i] = ui::box(p, 8, 6 + i * 29, 304, 26, t.card, 6);
-    name[i] = ui::label(row[i], 8, 5, &lv_font_montserrat_14, t.text);
-    lv_obj_set_width(name[i], 116);
+    row[i] = ui::box(p, 8, 8 + i * 46, 304, 40, t.card);
+    name[i] = ui::label(row[i], 10, 9, &lv_font_montserrat_20, t.text);
+    lv_obj_set_width(name[i], 110);
     lv_label_set_long_mode(name[i], LV_LABEL_LONG_DOT);
-    lv_obj_set_height(name[i], 18);
-    bars[i] = ui::bar(row[i], 132, 8, 116, 10, t);
-    pct[i] = ui::label(row[i], 252, 5, &lv_font_montserrat_14, t.text);
-    lv_obj_set_width(pct[i], 44);
+    lv_obj_set_height(name[i], 24);
+    bars[i] = ui::bar(row[i], 126, 14, 108, 12, t);
+    pct[i] = ui::label(row[i], 236, 9, &lv_font_montserrat_20, t.text);
+    lv_obj_set_width(pct[i], 60);
     lv_obj_set_style_text_align(pct[i], LV_TEXT_ALIGN_RIGHT, 0);
   }
   empty = ui::label(p, 0, 0, &lv_font_montserrat_20, t.muted, "No disks reported");

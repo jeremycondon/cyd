@@ -12,6 +12,7 @@ struct Screen {
 
 extern const Screen kOverviewScreen;
 extern const Screen kServerScreen;
+extern const Screen kIoScreen;
 extern const Screen kDisksScreen;
 
 // Called when the sun button on the overview is tapped. Runs outside the button's own event, so it
