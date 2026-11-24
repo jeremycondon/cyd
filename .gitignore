@@ -1,0 +1,5 @@
+.pio/
+*.pem
+firmware/secrets.ini
+.superpowers/
+.DS_Store
