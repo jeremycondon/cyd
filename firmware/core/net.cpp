@@ -42,7 +42,8 @@ void load() {
 
 void save_fields() {
   Settings next = settings;
-  if (valid_device_name(name_field.getValue())) next.name = name_field.getValue();
+  std::string name = tidy_device_name(name_field.getValue());
+  if (valid_device_name(name)) next.name = name;
   if (valid_bridge_url(url_field.getValue())) next.bridge_url = url_field.getValue();
   if (next.name == settings.name && next.bridge_url == settings.bridge_url) return;
   settings = next;
