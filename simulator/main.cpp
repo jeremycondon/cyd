@@ -1,4 +1,4 @@
-// Mac preview of the device screens. Keys: 1-4 screen, T theme, N no data, A sample alert, Q quit.
+// Mac preview of the device screens. Keys: 1-5 screen, F finished, W waiting, T theme, N no data, A sample alert, Q quit.
 // `--shots DIR` writes a BMP of every screen in both themes and exits.
 #include <SDL2/SDL.h>
 #include <lvgl.h>
@@ -7,7 +7,8 @@
 #include <string>
 
 #include "brightness.hpp"
-#include "rack.hpp"
+#include "desk.hpp"
+#include "notice.hpp"
 
 static constexpr int W = 320, H = 240;
 static uint16_t frame[W * H];
@@ -26,7 +27,7 @@ static Model sample(bool alert) {
   m.cpu = 34.2f, m.mem = 61.0f, m.load1 = 0.8f, m.uptime_s = 1209600.f;
   m.rx_bps = 1200000.f, m.tx_bps = 80000.f;
   m.read_bps = 4200000.f, m.write_bps = 900000.f;
-  m.disks = {{"tank", alert ? 96.f : 64.f}, {"/", 20.f}};
+  m.disks = {{"tank", alert ? 96.f : 64.f}, {"backups/timemachine", 34.f, true}, {"media/movies", 17.f, true}, {"media/tv", 10.f, true}, {"/", 20.f}};
   for (int i = 0; i < 30; i++) {
     m.trend_cpu.push_back(30 + 18 * std::sin(i * .5f) + (i % 7) * 3);
     m.trend_mem.push_back(58 + i * .1f);
@@ -38,13 +39,17 @@ static Model sample(bool alert) {
     m.trend_write.push_back(6e5f + 5e5f * std::sin(i * .3f));
   }
   m.trend_cpu[12].reset();
+  Claude c;
+  c.state = alert ? "waiting" : "running", c.running = 1, c.waiting = alert;
+  c.five_pct = 42.f, c.five_reset_s = 7800.f, c.week_pct = 84.f, c.week_reset_s = 190000.f, c.age_s = 240.f;
+  m.claude = c;
   if (alert) m.alerts = {{"disks", true, "tank 96%"}};
   return m;
 }
 
 static int mouse_x, mouse_y;
 static bool mouse_down;
-static Package pkg = make_package();
+static Package pkg = desk_package();
 static const Theme* theme = pkg.theme;
 
 static void show(int i, bool alert) {  // i < 0: no data
@@ -71,6 +76,12 @@ static void toggle() {
   show(current, alert_on);
 }
 
+static int index_of(const std::string& id) {
+  for (size_t i = 0; i < pkg.screens.size(); i++)
+    if (id == pkg.screens[i].id) return i;
+  return 0;
+}
+
 static SDL_Surface* surface() {
   return SDL_CreateRGBSurfaceWithFormatFrom(frame, W, H, 16, W * 2, SDL_PIXELFORMAT_RGB565);
 }
@@ -89,6 +100,7 @@ int main(int argc, char** argv) {
     data->state = mouse_down ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
   });
   set_theme_toggle(toggle);
+  notice_create([] { notice_show(Notice::None, *theme); });
   static int brightness = 50, saves = 0;
   brightness_create(50, [](int p, bool done) { brightness = p, saves += done; });
 
@@ -101,7 +113,8 @@ int main(int argc, char** argv) {
         for (int i = 0; i < 10; i++) lv_timer_handler(), SDL_Delay(12);
       }
     };
-    show(0, false);
+    show(index_of("overview"), false);
+    current = index_of("overview");
     tap(160, 100);
     if (theme != kThemes[0]) return 1;
     for (size_t i = 1; i <= kThemeCount; i++) {
@@ -136,10 +149,13 @@ int main(int argc, char** argv) {
         SDL_SaveBMP(surface(), (std::string(argv[2]) + "/" + t->name + "-" + n + ".bmp").c_str());
       };
       for (size_t i = 0; i < pkg.screens.size(); i++) show(i, false), save(pkg.screens[i].id);
-      show(0, true), save("overview-alert");
-      show(3, true), save("disks-alert");
+      show(index_of("overview"), true), save("overview-alert");
+      show(index_of("disks"), true), save("disks-alert");
       show(-1, false), save("nodata");
-      show(0, false);
+      notice_show(Notice::Waiting, *theme), show(1, false), save("waiting");
+      notice_show(Notice::Finished, *theme), show(0, false), save("finished");
+      notice_show(Notice::None, *theme);
+      show(index_of("overview"), false);
       mouse_x = 10, mouse_y = 120, mouse_down = true;
       for (int n = 0; n < 10; n++) lv_timer_handler(), SDL_Delay(12);
       save("brightness");
@@ -167,6 +183,8 @@ int main(int argc, char** argv) {
       int k = e.key.keysym.sym;
       if (k == SDLK_q) run = false;
       if (k >= SDLK_1 && k < SDLK_1 + (int)pkg.screens.size()) current = k - SDLK_1;
+      if (k == SDLK_f) notice_show(Notice::Finished, *theme);
+      if (k == SDLK_w) notice_show(Notice::Waiting, *theme);
       if (k == SDLK_n) current = -1;
       if (k == SDLK_a) alert_on = !alert_on;
       if (k == SDLK_t) theme = next_theme(theme);

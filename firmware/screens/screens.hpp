@@ -10,6 +10,7 @@ struct Screen {
   void (*update)(const Model& model);
 };
 
+extern const Screen kClaudeScreen;
 extern const Screen kOverviewScreen;
 extern const Screen kServerScreen;
 extern const Screen kIoScreen;

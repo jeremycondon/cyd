@@ -8,6 +8,7 @@
 #include "display.hpp"
 #include "feed_client.hpp"
 #include "nav.hpp"
+#include "notice.hpp"
 #include "net.hpp"
 #include "ota.hpp"
 #include "ui.hpp"
@@ -25,6 +26,8 @@ std::vector<std::string> screen_ids() {
   return ids;
 }
 Nav nav(screen_ids(), package.auto_cycle);
+
+ClaudeNotifier notifier;
 
 Settings settings;
 std::string bridge_url;
@@ -113,10 +116,14 @@ void refresh() {
   bool fresh = feed_take(model, last_good);
   ever_good |= fresh;
 
+  bool live = ever_good && !is_stale(millis(), last_good);
+  Notice notice = live && model.claude ? notifier.tick(millis(), *model.claude) : Notice::None;
+  notice_show(notice, *theme);
+
   if (net_portal_open()) return status("Setup: join WiFi \"cyd-setup\", then open 192.168.4.1");
   if (bridge_url.empty()) return status("Set bridge URL: hold BOOT to open setup");
   if (!ever_good && millis() < kFirstFeedMs) return status("Connecting...");
-  if (!ever_good || is_stale(millis(), last_good)) {
+  if (!live) {
     if (view != kNoData) build(kNoData);
     no_data_update(net_connected() ? "can't reach server" : "WiFi down", (millis() - last_good) / 1000, ever_good);
     return;
@@ -138,8 +145,11 @@ void setup() {
   display_brightness(brightness);
   brightness_create(brightness, set_brightness);
   set_theme_toggle(toggle_theme);
+  notice_create([] { notifier.dismiss(); });
   lv_obj_add_event_cb(lv_screen_active(), [](lv_event_t*) {
-    if (view >= 0) nav.tap(millis());
+    lv_point_t p;
+    lv_indev_get_point(lv_indev_active(), &p);
+    if (view >= 0 && (package.auto_cycle || p.x >= 160)) nav.tap(millis());
   }, LV_EVENT_CLICKED, nullptr);
   status("Starting WiFi...");
   lv_refr_now(nullptr);
@@ -147,7 +157,7 @@ void setup() {
   bridge_url = settings.bridge_url.empty() ? DEFAULT_BRIDGE_URL : settings.bridge_url;
   view = -99;  // redraw with the device name
   ota_begin(settings, update_progress);
-  if (!bridge_url.empty()) feed_begin(bridge_url, package.name);
+  if (!bridge_url.empty()) feed_begin(bridge_url, package.name, package.poll_ms);
   Serial.printf("READY %s ver=%s heap=%u largest=%u\n", settings.name.c_str(), FW_VERSION,
                 (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getMaxAllocHeap());
 }
