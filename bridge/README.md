@@ -7,4 +7,6 @@ from any other stack on the host; it only joins the Docker network Prometheus is
     docker compose up -d --build
     curl -s localhost:8787/v1/feed/rack
 
+Devices use `http://cydbridge.pi-io.net:8787` (wildcard DNS to tank, plain HTTP, no Traefik).
+
 The feed has no login, so keep port 8787 on the LAN. Alert thresholds are in `config.json`.

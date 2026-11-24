@@ -1,7 +1,11 @@
 #include <unity.h>
 
+#include <cstring>
 #include <string>
 
+#include "feed_parse.hpp"
+#include "model.hpp"
+#include "nav.hpp"
 #include "net_policy.hpp"
 #include "ota_trial.hpp"
 #include "settings.hpp"
@@ -26,6 +30,32 @@ void test_net_retries_after_30s(){ TEST_ASSERT_TRUE(net_step(false,false,true,30
 void test_net_waits_before_30s(){ TEST_ASSERT_TRUE(net_step(false,false,true,29999)==NetAction::None); }
 void test_net_no_saved_wifi_reopens_portal(){ TEST_ASSERT_TRUE(net_step(false,false,false,0)==NetAction::OpenPortal); }
 
+static const char* kFeed = R"({"v":1,"ok":true,"host":"tank","cpu":34.2,"mem":null,"load1":0.8,"uptime_s":1209600,
+"disks":[{"mount":"/","pct":71.0}],"net":{"rx_bps":1200000,"tx_bps":80000},
+"trend":{"cpu":[12.0,null],"mem":[60.0]},"alerts":[{"screen":"disks","sev":"crit","text":"/data 96%"}]})";
+static bool parse(const std::string& s, Model& m) { return parse_feed(s.data(), s.size(), m); }
+static std::string swapped(const char* a, const char* b) { std::string s = kFeed; return s.replace(s.find(a), strlen(a), b); }
+
+void test_feed_parses(){ Model m; TEST_ASSERT_TRUE(parse(kFeed,m)); TEST_ASSERT_EQUAL_STRING("tank",m.host.c_str()); TEST_ASSERT_EQUAL_FLOAT(34.2f,*m.cpu); TEST_ASSERT_EQUAL(1,m.disks.size()); TEST_ASSERT_EQUAL_FLOAT(71.0f,m.disks[0].pct); TEST_ASSERT_EQUAL(2,m.trend_cpu.size()); TEST_ASSERT_TRUE(m.alerts[0].crit); }
+void test_feed_null_is_empty(){ Model m; parse(kFeed,m); TEST_ASSERT_FALSE(m.mem.has_value()); TEST_ASSERT_FALSE(m.trend_cpu[1].has_value()); }
+static void rejects(const std::string& s){ Model m; m.host="old"; TEST_ASSERT_FALSE(parse(s,m)); TEST_ASSERT_EQUAL_STRING("old",m.host.c_str()); }
+void test_feed_rejects_wrong_version(){ rejects(swapped("\"v\":1","\"v\":2")); }
+void test_feed_rejects_not_ok(){ rejects(swapped("\"ok\":true","\"ok\":false")); }
+void test_feed_rejects_truncated(){ std::string s=kFeed; rejects(s.substr(0,s.size()/2)); }
+void test_feed_rejects_oversize(){ std::string s=kFeed; s.resize(8193,' '); rejects(s); }
+void test_stale(){ TEST_ASSERT_FALSE(is_stale(59999,0)); TEST_ASSERT_TRUE(is_stale(60000,0)); TEST_ASSERT_FALSE(is_stale(0x100u,0xFFFFFF00u)); }
+
+static Nav nav3(bool cycle=true){ return Nav({"overview","server","disks"},cycle); }
+static const std::vector<Alert> kNone;
+void test_nav_cycles_every_10s(){ Nav n=nav3(); TEST_ASSERT_EQUAL(0,n.tick(0,kNone)); TEST_ASSERT_EQUAL(0,n.tick(9999,kNone)); TEST_ASSERT_EQUAL(1,n.tick(10000,kNone)); TEST_ASSERT_EQUAL(2,n.tick(20000,kNone)); TEST_ASSERT_EQUAL(0,n.tick(30000,kNone)); }
+void test_nav_wraparound(){ Nav n=nav3(); n.tick(0xFFFFF000u,kNone); TEST_ASSERT_EQUAL(0,n.tick(0x100u,kNone)); TEST_ASSERT_EQUAL(1,n.tick(10000u,kNone)); }
+void test_nav_tap_advances_then_pauses_60s(){ Nav n=nav3(); n.tick(0,kNone); n.tap(1000); TEST_ASSERT_EQUAL(1,n.tick(60999,kNone)); TEST_ASSERT_EQUAL(2,n.tick(61000,kNone)); TEST_ASSERT_EQUAL(0,n.tick(71000,kNone)); }
+void test_nav_crit_beats_warn(){ Nav n=nav3(); std::vector<Alert> a{{"server",false,"w"},{"disks",true,"c"}}; TEST_ASSERT_EQUAL(2,n.tick(0,a)); TEST_ASSERT_EQUAL(2,n.tick(500000,a)); }
+void test_nav_tap_releases_alert_until_it_clears(){ Nav n=nav3(); std::vector<Alert> a{{"disks",true,"/ 96%"}}; n.tick(0,a); n.tap(1000); a[0].text="/ 97%"; TEST_ASSERT_EQUAL(0,n.tick(2000,a)); n.tick(3000,kNone); TEST_ASSERT_EQUAL(2,n.tick(4000,a)); }
+void test_nav_escalation_recaptures(){ Nav n=nav3(); std::vector<Alert> w{{"disks",false,"x"}}, c{{"disks",true,"x"}}; n.tick(0,w); n.tap(1000); TEST_ASSERT_EQUAL(0,n.tick(2000,w)); TEST_ASSERT_EQUAL(2,n.tick(3000,c)); }
+void test_nav_ignores_alert_for_unknown_screen(){ Nav n=nav3(); std::vector<Alert> a{{"gone",true,"x"}}; TEST_ASSERT_EQUAL(0,n.tick(0,a)); }
+void test_nav_without_auto_cycle_stays(){ Nav n=nav3(false); n.tick(0,kNone); TEST_ASSERT_EQUAL(0,n.tick(500000,kNone)); }
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_wifi_enough_without_feed);
@@ -42,5 +72,21 @@ int main() {
   RUN_TEST(test_net_retries_after_30s);
   RUN_TEST(test_net_waits_before_30s);
   RUN_TEST(test_net_no_saved_wifi_reopens_portal);
+  RUN_TEST(test_feed_ok_accepts);
+  RUN_TEST(test_feed_parses);
+  RUN_TEST(test_feed_null_is_empty);
+  RUN_TEST(test_feed_rejects_wrong_version);
+  RUN_TEST(test_feed_rejects_not_ok);
+  RUN_TEST(test_feed_rejects_truncated);
+  RUN_TEST(test_feed_rejects_oversize);
+  RUN_TEST(test_stale);
+  RUN_TEST(test_nav_cycles_every_10s);
+  RUN_TEST(test_nav_wraparound);
+  RUN_TEST(test_nav_tap_advances_then_pauses_60s);
+  RUN_TEST(test_nav_crit_beats_warn);
+  RUN_TEST(test_nav_tap_releases_alert_until_it_clears);
+  RUN_TEST(test_nav_escalation_recaptures);
+  RUN_TEST(test_nav_ignores_alert_for_unknown_screen);
+  RUN_TEST(test_nav_without_auto_cycle_stays);
   return UNITY_END();
 }
