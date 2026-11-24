@@ -6,7 +6,7 @@ inline bool valid_device_name(const std::string& s) {
   return s.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789-") == std::string::npos;
 }
 
-// Empty means the bridge is not configured yet.
+// Empty means "use the built-in default". Plain HTTP only: TLS costs about 100KB of a tight slot.
 inline bool valid_bridge_url(const std::string& s) {
-  return s.empty() || s.rfind("http://", 0) == 0 || s.rfind("https://", 0) == 0;
+  return s.empty() || s.rfind("http://", 0) == 0;
 }

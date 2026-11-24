@@ -11,7 +11,7 @@ void no_data_create(lv_obj_t* p, const Theme& t) {
     lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
     return l;
   };
-  centered(56, &lv_font_montserrat_48, t.crit, "NO DATA");
+  centered(72, &lv_font_montserrat_28, t.crit, "NO DATA");
   reason = centered(124, &lv_font_montserrat_20, t.text, "");
   age = centered(160, &lv_font_montserrat_14, t.muted, "");
 }

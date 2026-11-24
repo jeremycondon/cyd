@@ -1,63 +1,142 @@
 #include <Arduino.h>
+#include <Preferences.h>
 #include <WiFi.h>
 #include <lvgl.h>
 
+#include "current.hpp"
 #include "display.hpp"
+#include "feed_client.hpp"
+#include "nav.hpp"
 #include "net.hpp"
 #include "ota.hpp"
+#include "ui.hpp"
 #include "version.gen.h"
 
-static lv_obj_t *title, *state, *version;
-static Settings settings;
+namespace {
+constexpr int kStatus = -1, kNoData = -2;  // views; 0 and up are package screens
+constexpr uint32_t kFirstFeedMs = 20000;
 
-static void show_state() {
-  if (net_portal_open()) {
-    lv_label_set_text(state, "Setup: join WiFi \"cyd-setup\"\nthen open 192.168.4.1");
-  } else if (net_connected()) {
-    lv_label_set_text_fmt(state, "WiFi connected\n%s", WiFi.localIP().toString().c_str());
+Package package = make_package();
+const Theme* theme = package.theme;
+std::vector<std::string> screen_ids() {
+  std::vector<std::string> ids;
+  for (const Screen& s : package.screens) ids.push_back(s.id);
+  return ids;
+}
+Nav nav(screen_ids(), package.auto_cycle);
+
+Settings settings;
+std::string bridge_url;
+Model model;
+uint32_t last_good = 0;
+bool ever_good = false;
+int view = -99;
+uint32_t hold_until = 0;  // keeps an update message on screen
+bool holding = false;
+lv_obj_t* status_text;
+
+void build(int v) {
+  view = v;
+  lv_obj_t* s = lv_screen_active();
+  lv_obj_clean(s);
+  status_text = nullptr;
+  lv_obj_set_style_bg_color(s, lv_color_hex(theme->bg), 0);
+  lv_obj_set_style_bg_opa(s, LV_OPA_COVER, 0);
+  lv_obj_set_scrollbar_mode(s, LV_SCROLLBAR_MODE_OFF);
+  if (v >= 0) {
+    package.screens[v].create(s, *theme);
+    package.screens[v].update(model);
+  } else if (v == kNoData) {
+    no_data_create(s, *theme);
   } else {
-    lv_label_set_text(state, "WiFi down, retrying");
+    ui::label(s, 12, 12, &lv_font_montserrat_28, theme->text, settings.name.empty() ? "cyd" : settings.name.c_str());
+    status_text = ui::label(s, 12, 64, &lv_font_montserrat_20, theme->text);
+    lv_obj_set_width(status_text, 296);
+    ui::label(s, 12, 216, &lv_font_montserrat_14, theme->muted, FW_VERSION);
   }
 }
 
-static void show_progress(int percent) {
-  if (percent < 0) {
-    lv_label_set_text(state, "Update rejected");
-  } else {
-    lv_label_set_text_fmt(state, "Updating %d%%", percent);
-  }
+void status(const char* text) {
+  if (view != kStatus) build(kStatus);
+  if (strcmp(lv_label_get_text(status_text), text)) lv_label_set_text(status_text, text);
+}
+
+void toggle_theme() {
+  theme = other_theme(theme);
+  Preferences p;
+  p.begin("cyd", false);
+  p.putString("theme", theme->name);
+  p.end();
+  build(view);
+}
+
+void load_theme() {
+  Preferences p;
+  p.begin("cyd", false);
+  String saved = p.getString("theme", package.theme->name);
+  p.end();
+  if (saved == kAmberTheme.name) theme = &kAmberTheme;
+  if (saved == kDarkTheme.name) theme = &kDarkTheme;
+}
+
+void update_progress(int percent) {
+  char s[32] = "Update rejected";
+  if (percent >= 0) snprintf(s, sizeof(s), "Updating %d%%", percent);
+  status(s);
+  holding = true;
+  hold_until = millis() + 3000;
   lv_refr_now(nullptr);
 }
+
+void refresh() {
+  if (holding && (int32_t)(millis() - hold_until) < 0) return;
+  holding = false;
+  bool fresh = feed_take(model, last_good);
+  ever_good |= fresh;
+
+  if (net_portal_open()) return status("Setup: join WiFi \"cyd-setup\", then open 192.168.4.1");
+  if (bridge_url.empty()) return status("Set bridge URL: hold BOOT to open setup");
+  if (!ever_good && millis() < kFirstFeedMs) return status("Connecting...");
+  if (!ever_good || is_stale(millis(), last_good)) {
+    if (view != kNoData) build(kNoData);
+    no_data_update(net_connected() ? "can't reach server" : "WiFi down", (millis() - last_good) / 1000, ever_good);
+    return;
+  }
+  int wanted = nav.tick(millis(), model.alerts);
+  if (wanted != view) build(wanted);
+  else if (fresh) package.screens[view].update(model);
+}
+}  // namespace
 
 void setup() {
   Serial.begin(115200);
 #ifdef OTA_TEST_CRASH
   abort();
 #endif
+  load_theme();
   display_begin();
-  title = lv_label_create(lv_screen_active());
-  lv_obj_align(title, LV_ALIGN_TOP_LEFT, 10, 10);
-  state = lv_label_create(lv_screen_active());
-  lv_obj_align(state, LV_ALIGN_TOP_LEFT, 10, 50);
-  version = lv_label_create(lv_screen_active());
-  lv_obj_align(version, LV_ALIGN_BOTTOM_LEFT, 10, -10);
-  lv_label_set_text(version, FW_VERSION);
-  lv_label_set_text(title, "cyd");
-  lv_label_set_text(state, "Starting WiFi...");
+  set_theme_toggle(toggle_theme);
+  lv_obj_add_event_cb(lv_screen_active(), [](lv_event_t*) {
+    if (view >= 0) nav.tap(millis());
+  }, LV_EVENT_CLICKED, nullptr);
+  status("Starting WiFi...");
   lv_refr_now(nullptr);
   settings = net_begin();
-  lv_label_set_text(title, settings.name.c_str());
-  ota_begin(settings, show_progress);
-  Serial.printf("READY %s ver=%s heap=%u largest=%u\n", settings.name.c_str(), FW_VERSION, (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getMaxAllocHeap());
+  bridge_url = settings.bridge_url.empty() ? DEFAULT_BRIDGE_URL : settings.bridge_url;
+  view = -99;  // redraw with the device name
+  ota_begin(settings, update_progress);
+  if (!bridge_url.empty()) feed_begin(bridge_url, package.name);
+  Serial.printf("READY %s ver=%s heap=%u largest=%u\n", settings.name.c_str(), FW_VERSION,
+                (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getMaxAllocHeap());
 }
 
 void loop() {
   static uint32_t last = 0;
   net_poll();
-  ota_poll(false, false);
-  if (millis() - last >= 500) {
+  ota_poll(!bridge_url.empty(), ever_good);
+  if (millis() - last >= 100) {
     last = millis();
-    show_state();
+    refresh();
   }
   display_poll();
   delay(5);

@@ -21,7 +21,7 @@ void test_no_wifi_rejects(){ TEST_ASSERT_TRUE(ota_trial(0,600000,false,true,fals
 void test_no_wifi_waits_first(){ TEST_ASSERT_TRUE(ota_trial(0,599999,false,false,false)==Trial::Waiting); }
 void test_wraparound(){ TEST_ASSERT_TRUE(ota_trial(0xFFFFFF00u,0x100u,false,false,false)==Trial::Waiting); }
 void test_names(){ TEST_ASSERT_TRUE(valid_device_name("rack-1")); TEST_ASSERT_FALSE(valid_device_name("")); TEST_ASSERT_FALSE(valid_device_name("Rack 1")); TEST_ASSERT_FALSE(valid_device_name(std::string(33,'a'))); }
-void test_urls(){ TEST_ASSERT_TRUE(valid_bridge_url("")); TEST_ASSERT_TRUE(valid_bridge_url("http://host:8080")); TEST_ASSERT_FALSE(valid_bridge_url("ftp://x")); }
+void test_urls(){ TEST_ASSERT_TRUE(valid_bridge_url("")); TEST_ASSERT_TRUE(valid_bridge_url("http://host:8080")); TEST_ASSERT_FALSE(valid_bridge_url("ftp://x")); TEST_ASSERT_FALSE(valid_bridge_url("https://x")); }
 
 // net_step(connected, portal_open, has_saved_wifi, ms_since_last_attempt)
 void test_net_connected_does_nothing(){ TEST_ASSERT_TRUE(net_step(true,false,true,999999)==NetAction::None); }

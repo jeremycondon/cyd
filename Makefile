@@ -14,3 +14,7 @@ test-bridge:
 sim:
 	uvx --python 3.12 platformio run -d firmware -e sim
 	firmware/.pio/build/sim/program
+
+check-sim:
+	uvx --python 3.12 platformio run -d firmware -e sim
+	firmware/.pio/build/sim/program --check

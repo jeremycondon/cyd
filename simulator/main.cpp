@@ -34,6 +34,8 @@ static Model sample(bool alert) {
   return m;
 }
 
+static int mouse_x, mouse_y;
+static bool mouse_down;
 static Package pkg = make_package();
 static const Theme* theme = pkg.theme;
 
@@ -41,6 +43,7 @@ static void show(int i, bool alert) {  // i < 0: no data
   lv_obj_t* s = lv_screen_active();
   lv_obj_clean(s);
   lv_obj_set_style_bg_color(s, lv_color_hex(theme->bg), 0);
+  lv_obj_set_style_bg_opa(s, LV_OPA_COVER, 0);
   lv_obj_set_scrollbar_mode(s, LV_SCROLLBAR_MODE_OFF);
   if (i < 0) {
     no_data_create(s, *theme);
@@ -50,6 +53,13 @@ static void show(int i, bool alert) {  // i < 0: no data
     pkg.screens[i].update(sample(alert));
   }
   lv_refr_now(nullptr);
+}
+
+static int current = 0;
+static bool alert_on = false;
+static void toggle() {
+  theme = other_theme(theme);
+  show(current, alert_on);
 }
 
 static SDL_Surface* surface() {
@@ -63,6 +73,31 @@ int main(int argc, char** argv) {
   lv_display_set_color_format(d, LV_COLOR_FORMAT_RGB565);
   lv_display_set_buffers(d, draw_buf, nullptr, sizeof(draw_buf), LV_DISPLAY_RENDER_MODE_PARTIAL);
   lv_display_set_flush_cb(d, flush);
+  lv_indev_t* in = lv_indev_create();
+  lv_indev_set_type(in, LV_INDEV_TYPE_POINTER);
+  lv_indev_set_read_cb(in, [](lv_indev_t*, lv_indev_data_t* data) {
+    data->point = {mouse_x, mouse_y};
+    data->state = mouse_down ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
+  });
+  set_theme_toggle(toggle);
+
+  // Headless check that a tap on the sun switches theme and a tap elsewhere does not.
+  if (argc == 2 && std::string(argv[1]) == "--check") {
+    auto tap = [](int x, int y) {
+      mouse_x = x, mouse_y = y;
+      for (bool down : {true, false}) {
+        mouse_down = down;
+        for (int i = 0; i < 10; i++) lv_timer_handler(), SDL_Delay(12);
+      }
+    };
+    show(0, false);
+    tap(160, 100);
+    if (theme != &kDarkTheme) return 1;
+    tap(296, 22);
+    if (theme != &kAmberTheme) return 2;
+    tap(296, 22);
+    return theme == &kDarkTheme ? 0 : 3;
+  }
 
   if (argc == 3 && std::string(argv[1]) == "--shots") {
     for (const Theme* t : {&kDarkTheme, &kAmberTheme}) {
@@ -82,21 +117,24 @@ int main(int argc, char** argv) {
   SDL_Window* w = SDL_CreateWindow("CYD", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, W * 2, H * 2, 0);
   SDL_Renderer* r = SDL_CreateRenderer(w, -1, 0);
   SDL_Texture* tex = SDL_CreateTexture(r, SDL_PIXELFORMAT_RGB565, SDL_TEXTUREACCESS_STREAMING, W, H);
-  int current = 0;
-  bool alert = false;
-  show(current, alert);
+  show(current, alert_on);
   for (bool run = true; run;) {
     SDL_Event e;
     while (SDL_PollEvent(&e)) {
       if (e.type == SDL_QUIT) run = false;
+      if (e.type == SDL_MOUSEMOTION) mouse_x = e.motion.x / 2, mouse_y = e.motion.y / 2;
+      if (e.type == SDL_MOUSEBUTTONDOWN || e.type == SDL_MOUSEBUTTONUP) {
+        mouse_down = e.type == SDL_MOUSEBUTTONDOWN;
+        mouse_x = e.button.x / 2, mouse_y = e.button.y / 2;
+      }
       if (e.type != SDL_KEYDOWN) continue;
       int k = e.key.keysym.sym;
       if (k == SDLK_q) run = false;
       if (k >= SDLK_1 && k < SDLK_1 + (int)pkg.screens.size()) current = k - SDLK_1;
       if (k == SDLK_n) current = -1;
-      if (k == SDLK_a) alert = !alert;
-      if (k == SDLK_t) theme = theme == &kDarkTheme ? &kAmberTheme : &kDarkTheme;
-      show(current, alert);
+      if (k == SDLK_a) alert_on = !alert_on;
+      if (k == SDLK_t) theme = other_theme(theme);
+      show(current, alert_on);
     }
     lv_timer_handler();
     SDL_UpdateTexture(tex, nullptr, frame, W * 2);

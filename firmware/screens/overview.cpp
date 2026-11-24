@@ -4,12 +4,38 @@ namespace {
 const Theme* th;
 lv_obj_t *host, *up, *value[3], *bars[3], *net, *banner, *banner_text;
 
+void (*toggle)() = nullptr;
+
+void sun_button(lv_obj_t* p, const Theme& t) {
+  lv_obj_t* b = ui::box(p, 272, 0, 48, 48, t.bg, 0);
+  lv_obj_set_clickable(b, true);
+  lv_obj_add_event_cb(b, [](lv_event_t*) {
+    lv_async_call([](void*) { if (toggle) toggle(); }, nullptr);
+  }, LV_EVENT_CLICKED, nullptr);
+  lv_obj_t* disc = ui::box(b, 17, 16, 14, 14, t.sun ? t.accent : t.bg, 7);
+  lv_obj_set_style_border_width(disc, 2, 0);
+  lv_obj_set_style_border_color(disc, ui::c(t.sun ? t.accent : t.muted), 0);
+  if (!t.sun) return;
+  static lv_point_precise_t rays[8][2];
+  for (int i = 0; i < 8; i++) {
+    float a = i * 3.14159f / 4;
+    rays[i][0] = {(lv_value_precise_t)std::lround(24 + 10 * std::cos(a)), (lv_value_precise_t)std::lround(23 + 10 * std::sin(a))};
+    rays[i][1] = {(lv_value_precise_t)std::lround(24 + 14 * std::cos(a)), (lv_value_precise_t)std::lround(23 + 14 * std::sin(a))};
+    lv_obj_t* l = lv_line_create(b);
+    lv_line_set_points(l, rays[i], 2);
+    lv_obj_set_style_line_width(l, 2, 0);
+    lv_obj_set_style_line_color(l, ui::c(t.accent), 0);
+    lv_obj_set_clickable(l, false);
+  }
+}
+
 void create(lv_obj_t* p, const Theme& t) {
   th = &t;
   host = ui::label(p, 10, 8, &lv_font_montserrat_28, t.text);
   up = ui::label(p, 10, 16, &lv_font_montserrat_14, t.muted);
-  lv_obj_set_width(up, 300);
+  lv_obj_set_width(up, 258);
   lv_obj_set_style_text_align(up, LV_TEXT_ALIGN_RIGHT, 0);
+  sun_button(p, t);
   const char* names[] = {"CPU", "MEMORY", "DISK"};
   for (int i = 0; i < 3; i++) {
     lv_obj_t* card = ui::box(p, 8 + i * 102, 50, 98, 100, t.card);
@@ -56,5 +82,7 @@ void update(const Model& m) {
   }
 }
 }  // namespace
+
+void set_theme_toggle(void (*callback)()) { toggle = callback; }
 
 extern const Screen kOverviewScreen = {"overview", create, update};

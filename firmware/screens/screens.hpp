@@ -14,5 +14,9 @@ extern const Screen kOverviewScreen;
 extern const Screen kServerScreen;
 extern const Screen kDisksScreen;
 
+// Called when the sun button on the overview is tapped. Runs outside the button's own event, so it
+// may rebuild the screen.
+void set_theme_toggle(void (*callback)());
+
 void no_data_create(lv_obj_t* parent, const Theme& theme);
 void no_data_update(const char* cause, uint32_t age_s, bool ever_good);

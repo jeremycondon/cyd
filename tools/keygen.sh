@@ -21,6 +21,6 @@ chmod 600 "$key"
 } > "$header"
 chmod 644 "$header"
 if [ ! -e firmware/secrets.ini ]; then
-  printf '[secrets]\nota_password = %s\n' "$(openssl rand -hex 16)" > firmware/secrets.ini
+  printf '[secrets]\nota_password = %s\nbridge_url = http://bridge.example:8787\n' "$(openssl rand -hex 16)" > firmware/secrets.ini
 fi
 echo "private key: $key  (back this up)"
