@@ -36,7 +36,6 @@ uint32_t tick() { return millis(); }
 void display_begin() {
   gfx.init();
   gfx.setRotation(BoardDisplay::kRotation);
-  gfx.setBrightness(200);
   lv_init();
   lv_tick_set_cb(tick);
   lv_display_t* d = lv_display_create(kWidth, kHeight);
@@ -46,6 +45,10 @@ void display_begin() {
   lv_indev_t* in = lv_indev_create();
   lv_indev_set_type(in, LV_INDEV_TYPE_POINTER);
   lv_indev_set_read_cb(in, read_touch);
+}
+
+void display_brightness(int percent) {
+  gfx.setBrightness(max(6, percent * percent * 255 / 10000));  // squared: even steps to the eye
 }
 
 void display_poll() { lv_timer_handler(); }

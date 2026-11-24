@@ -6,6 +6,7 @@
 #include <cmath>
 #include <string>
 
+#include "brightness.hpp"
 #include "rack.hpp"
 
 static constexpr int W = 320, H = 240;
@@ -42,6 +43,7 @@ static const Theme* theme = pkg.theme;
 static void show(int i, bool alert) {  // i < 0: no data
   lv_obj_t* s = lv_screen_active();
   lv_obj_clean(s);
+  brightness_theme(*theme);
   lv_obj_set_style_bg_color(s, lv_color_hex(theme->bg), 0);
   lv_obj_set_style_bg_opa(s, LV_OPA_COVER, 0);
   lv_obj_set_scrollbar_mode(s, LV_SCROLLBAR_MODE_OFF);
@@ -80,6 +82,8 @@ int main(int argc, char** argv) {
     data->state = mouse_down ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
   });
   set_theme_toggle(toggle);
+  static int brightness = 50, saves = 0;
+  brightness_create(50, [](int p, bool done) { brightness = p, saves += done; });
 
   // Headless check that a tap on the sun switches theme and a tap elsewhere does not.
   if (argc == 2 && std::string(argv[1]) == "--check") {
@@ -97,7 +101,25 @@ int main(int argc, char** argv) {
       tap(296, 22);
       if (theme != kThemes[i % kThemeCount]) return 2;
     }
-    return 0;
+    // Left edge: a touch only shows the slider, a drag changes it, and it hides again.
+    if (brightness_visible()) return 3;
+    tap(10, 120);
+    if (!brightness_visible() || brightness != 50 || saves) return 4;
+    auto drag = [&](int y0, int y1) {
+      mouse_x = 10, mouse_down = true;
+      for (int i = 0; i <= 10; i++) {
+        mouse_y = y0 + (y1 - y0) * i / 10;
+        for (int n = 0; n < 4; n++) lv_timer_handler(), SDL_Delay(12);
+      }
+      mouse_down = false;
+      for (int n = 0; n < 10; n++) lv_timer_handler(), SDL_Delay(12);
+    };
+    drag(180, 120);
+    if (brightness != 80 || saves != 1) return 5;
+    drag(20, 239);
+    if (brightness != kMinBrightness) return 6;
+    for (int n = 0; n < 160; n++) lv_timer_handler(), SDL_Delay(12);
+    return brightness_visible() ? 7 : 0;
   }
 
   if (argc == 3 && std::string(argv[1]) == "--shots") {
@@ -110,6 +132,12 @@ int main(int argc, char** argv) {
       show(0, true), save("overview-alert");
       show(2, true), save("disks-alert");
       show(-1, false), save("nodata");
+      show(0, false);
+      mouse_x = 10, mouse_y = 120, mouse_down = true;
+      for (int n = 0; n < 10; n++) lv_timer_handler(), SDL_Delay(12);
+      save("brightness");
+      mouse_down = false;
+      for (int n = 0; n < 170; n++) lv_timer_handler(), SDL_Delay(12);
     }
     return 0;
   }

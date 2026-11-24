@@ -3,6 +3,7 @@
 #include <WiFi.h>
 #include <lvgl.h>
 
+#include "brightness.hpp"
 #include "current.hpp"
 #include "display.hpp"
 #include "feed_client.hpp"
@@ -40,6 +41,7 @@ void build(int v) {
   lv_obj_t* s = lv_screen_active();
   lv_obj_clean(s);
   status_text = nullptr;
+  brightness_theme(*theme);
   lv_obj_set_style_bg_color(s, lv_color_hex(theme->bg), 0);
   lv_obj_set_style_bg_opa(s, LV_OPA_COVER, 0);
   lv_obj_set_scrollbar_mode(s, LV_SCROLLBAR_MODE_OFF);
@@ -79,6 +81,23 @@ void load_theme() {
     if (saved == t->name) theme = t;
 }
 
+void set_brightness(int percent, bool done) {
+  display_brightness(percent);
+  if (!done) return;
+  Preferences p;
+  p.begin("cyd", false);
+  p.putInt("bright", percent);
+  p.end();
+}
+
+int load_brightness() {
+  Preferences p;
+  p.begin("cyd", false);
+  int percent = p.getInt("bright", 90);
+  p.end();
+  return percent;
+}
+
 void update_progress(int percent) {
   char s[32] = "Update rejected";
   if (percent >= 0) snprintf(s, sizeof(s), "Updating %d%%", percent);
@@ -115,6 +134,9 @@ void setup() {
 #endif
   load_theme();
   display_begin();
+  int brightness = load_brightness();
+  display_brightness(brightness);
+  brightness_create(brightness, set_brightness);
   set_theme_toggle(toggle_theme);
   lv_obj_add_event_cb(lv_screen_active(), [](lv_event_t*) {
     if (view >= 0) nav.tap(millis());
