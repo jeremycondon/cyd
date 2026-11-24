@@ -9,7 +9,8 @@
 #include "ota_trial.hpp"
 
 // Keep the new image on trial until ota_poll accepts it; the core would otherwise accept at boot.
-bool verifyRollbackLater() { return true; }
+// The hook is declared in a C file, so it needs C linkage or the override silently does nothing.
+extern "C" bool verifyRollbackLater() { return true; }
 
 namespace {
 UpdaterECDSAVerifier verifier(OTA_PUBLIC_KEY, sizeof(OTA_PUBLIC_KEY), HASH_SHA256);

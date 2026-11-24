@@ -15,4 +15,16 @@ fi
 case "$device" in *.*) host="$device" ;; *) host="$device.local" ;; esac
 password=$(sed -n 's/^ota_password *= *//p' firmware/secrets.ini)
 [ -n "$password" ] || { echo "no ota_password in firmware/secrets.ini; run tools/keygen.sh" >&2; exit 1; }
-python3 "$core/packages/framework-arduinoespressif32/tools/espota.py" -i "$host" -p 3232 -a "$password" -f "$image"
+log=$(mktemp); trap 'rm -f "$log"' EXIT
+set +e
+# unbuffered so progress shows while it uploads
+PYTHONUNBUFFERED=1 python3 "$core/packages/framework-arduinoespressif32/tools/espota.py" \
+  -i "$host" -p 3232 -a "$password" -f "$image" 2>&1 | tee "$log"
+status=${PIPESTATUS[0]}
+set -e
+# espota.py exits 0 even when the device rejects the image.
+if [ "$status" -ne 0 ] || grep -qE 'Verification Failed|Unexpected response|ERROR' "$log"; then
+  echo "push to $host FAILED" >&2
+  exit 1
+fi
+echo "push to $host accepted"
