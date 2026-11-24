@@ -5,6 +5,7 @@ services:
     restart: unless-stopped
     environment:
       PROMETHEUS_URL: ${PROMETHEUS_URL:-http://prometheus:9090}
+      CYD_TOKEN: ${CYD_TOKEN:-}
     ports:
       - "8787:8787"
     networks: [prom]

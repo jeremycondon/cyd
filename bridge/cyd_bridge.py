@@ -1,4 +1,5 @@
 """Serves one small JSON feed per CYD package, built from Prometheus. Standard library only."""
+import hmac
 import json
 import logging
 import math
@@ -10,6 +11,8 @@ import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+
+from claude_state import ClaudeState
 
 MAX_FEED_BYTES = 8192
 MAX_DISKS = 5
@@ -160,16 +163,16 @@ class Cache:
     """One Prometheus refresh serves every device."""
 
     def __init__(self, build):
-        self.build, self.lock, self.at, self.body = build, threading.Lock(), 0.0, b""
+        self.build, self.lock, self.at, self.feed = build, threading.Lock(), 0.0, None
 
     def get(self):
         with self.lock:
-            if not self.body or time.monotonic() - self.at > CACHE_S:
-                self.body, self.at = encode_feed(self.build()), time.monotonic()
-            return self.body
+            if self.feed is None or time.monotonic() - self.at > CACHE_S:
+                self.feed, self.at = self.build(), time.monotonic()
+            return self.feed
 
 
-def make_handler(feeds):
+def make_handler(feeds, claude, token):
     class Handler(BaseHTTPRequestHandler):
         timeout = 10
 
@@ -179,9 +182,24 @@ def make_handler(feeds):
             if path == "/healthz":
                 self.reply(200, b"ok", "text/plain")
             elif name != path and name in feeds:
-                self.reply(200, feeds[name].get(), "application/json")
+                self.reply(200, encode_feed(feeds[name]()), "application/json")
             else:
                 self.reply(404, b"not found", "text/plain")
+
+        def do_POST(self):
+            if self.path != "/v1/claude":
+                return self.reply(404, b"not found", "text/plain")
+            sent = self.headers.get("Authorization", "").encode()
+            if not token or not hmac.compare_digest(sent, b"Bearer " + token.encode()):
+                return self.reply(403, b"forbidden", "text/plain")
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+                if not 0 < length <= 2048:
+                    raise ValueError("length")
+                good = claude.update(json.loads(self.rfile.read(length)))
+            except (ValueError, RecursionError):
+                good = False
+            self.reply(204 if good else 400, b"", "text/plain")
 
         def reply(self, status, body, kind):
             self.send_response(status)
@@ -201,10 +219,14 @@ def main():
     config = json.loads((Path(__file__).parent / "config.json").read_text())
     prom = Prometheus(os.environ.get("PROMETHEUS_URL", "http://prometheus:9090"))
     cache = Cache(lambda: build_feed(prom.query, prom.query_range, config))
-    feeds = {name: cache for name in config["packages"]}
+    claude = ClaudeState()
+    feeds = {name: cache.get for name in config["packages"]}
+    # Claude status is added per request so it is never as old as the Prometheus cache.
+    feeds["desk"] = lambda: {**cache.get(), "claude": claude.feed()}
+    token = os.environ.get("CYD_TOKEN", "")
     port = int(os.environ.get("PORT", "8787"))
     logging.info("serving %s on :%d", ", ".join(feeds), port)
-    ThreadingHTTPServer(("", port), make_handler(feeds)).serve_forever()
+    ThreadingHTTPServer(("", port), make_handler(feeds, claude, token)).serve_forever()
 
 
 if __name__ == "__main__":
