@@ -22,7 +22,19 @@ uint16_t port = 80;
 // HTTPClient would link the whole TLS stack, so this is a bare HTTP/1.0 GET.
 std::string get() {
   NetworkClient c;
-  if (!c.connect(host.c_str(), port, kTimeoutMs)) return {};
+  IPAddress ip;
+  // hostByName returns 1 on success and a non-zero error otherwise.
+  if (WiFi.hostByName(host.c_str(), ip) != 1) {
+    Serial.printf("feed: cannot resolve %s via %s, trying public DNS\n", host.c_str(), WiFi.dnsIP().toString().c_str());
+    // Some routers drop public names that point at LAN addresses. A later DHCP renewal may undo
+    // this; the next failed lookup just sets it again.
+    WiFi.setDNS(IPAddress(1, 1, 1, 1), IPAddress(1, 0, 0, 1));
+    if (WiFi.hostByName(host.c_str(), ip) != 1) return {};
+  }
+  if (!c.connect(ip, port, kTimeoutMs)) {
+    Serial.printf("feed: cannot connect to %s:%u\n", ip.toString().c_str(), port);
+    return {};
+  }
   c.setTimeout(kTimeoutMs);
   c.printf("GET %s HTTP/1.0\r\nHost: %s\r\nConnection: close\r\n\r\n", path.c_str(), host.c_str());
   std::string in;
@@ -34,6 +46,8 @@ std::string get() {
     else if (!c.connected()) break;
     else delay(5);
   }
+  if (in.compare(0, 7, "HTTP/1.") != 0 || in.compare(8, 5, " 200 ") != 0)
+    Serial.printf("feed: bad response, %u bytes: %.40s\n", (unsigned)in.size(), in.c_str());
   size_t body = in.find("\r\n\r\n");
   if (body == std::string::npos || in.compare(0, 7, "HTTP/1.") != 0 || in.compare(8, 5, " 200 ") != 0) return {};
   return in.substr(body + 4);
