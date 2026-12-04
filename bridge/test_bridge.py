@@ -1,7 +1,7 @@
 import json
 import unittest
 
-from cyd_bridge import MAX_FEED_BYTES, build_feed, encode_feed, find_alerts
+from cyd_bridge import DNS_CACHED, DNS_UP_MS, MAX_FEED_BYTES, _dns, build_feed, encode_feed, find_alerts
 
 CONFIG = {
     "host": "tank",
@@ -136,6 +136,95 @@ class Alerts(unittest.TestCase):
 
     def test_missing_values_do_not_alert(self):
         self.assertEqual(self.alerts(), [])
+
+
+def per(**values):
+    return [r for name, v in values.items() for r in vec(v, instance=name)]
+
+
+HEALTHY = {
+    "probe": per(dns1=1, dns2=1), "status": per(dns1=1, dns2=1), "cached": per(dns1=1.3, dns2=3.2),
+    "blocked": per(dns1=15.5, dns2=9.8), "qps": per(dns1=2.8, dns2=0.9), "upstream": per(dns1=12, dns2=17),
+}
+
+
+def qps_trend(*names):
+    return [{"metric": {"instance": n}, "values": [[i, "2"] for i in range(30)]} for n in names]
+
+
+def dns(**over):
+    return {d["name"]: d for d in _dns({**HEALTHY, **over}, qps_trend("dns1", "dns2"))}
+
+
+class Dns(unittest.TestCase):
+    def test_dns_healthy(self):
+        rows = _dns(HEALTHY, qps_trend("dns1", "dns2"))
+        self.assertEqual([r["name"] for r in rows], ["dns1", "dns2"])
+        self.assertEqual(rows[0], {"name": "dns1", "up": True, "cached_ms": 1.3, "blocked_pct": 15.5,
+                                   "qps": 2.8, "upstream_ms": 12.0, "trend_qps": [2.0] * 30})
+
+    def test_dns_probe_fail_is_down(self):
+        self.assertFalse(dns(probe=per(dns1=1, dns2=0))["dns2"]["up"])
+
+    def test_dns_blocking_off_is_down(self):
+        self.assertFalse(dns(status=per(dns1=0, dns2=1))["dns1"]["up"])
+
+    def test_dns_missing_probe_is_down(self):
+        d = dns(probe=per(dns1=1))
+        self.assertTrue(d["dns1"]["up"])
+        self.assertFalse(d["dns2"]["up"])
+
+    def test_dns_upstream_ignores_zero(self):
+        self.assertIn("> 0", DNS_UP_MS)
+        self.assertIn("cache|blocklist", DNS_UP_MS)
+
+    def test_dns_cached_is_a_10m_median(self):
+        # single probes spike to 100 ms; one spike must not raise "slow"
+        self.assertIn("quantile_over_time(0.5,", DNS_CACHED)
+        self.assertIn("[10m]", DNS_CACHED)
+
+    def test_dns_unlabelled_rows_are_skipped(self):
+        self.assertEqual(set(dns(qps=HEALTHY["qps"] + vec(5))), {"dns1", "dns2"})
+
+    def test_dns_at_most_two_sorted(self):
+        rows = _dns({"probe": per(dns3=1, dns1=1, dns2=1)}, [])
+        self.assertEqual([r["name"] for r in rows], ["dns1", "dns2"])
+        self.assertIsNone(rows[0]["qps"])
+
+    def test_dns_alerts(self):
+        feed = {"cpu": None, "mem": None, "disks": [],
+                "dns": [{"name": "dns1", "up": False, "cached_ms": 90.0},
+                        {"name": "dns2", "up": True, "cached_ms": 80.0}]}
+        self.assertEqual(find_alerts(feed, {**CONFIG["thresholds"], "dns_ms": 50}),
+                         [{"screen": "dns", "sev": "crit", "text": "dns1 down"},
+                          {"screen": "dns", "sev": "warn", "text": "dns2 slow"}])
+        feed["dns"][1]["cached_ms"] = 40.0
+        self.assertEqual(len(find_alerts(feed, CONFIG["thresholds"])), 1)  # default 50
+        feed["dns"][1]["cached_ms"] = 60.0
+        self.assertEqual(len(find_alerts(feed, CONFIG["thresholds"])), 2)
+
+    def test_dns_query_failure_is_empty_not_down(self):
+        f = build_feed(fake({"probe_success": OSError("x")}), query_range, CONFIG)
+        self.assertEqual(f["dns"], [])
+        self.assertFalse([a for a in f["alerts"] if a["screen"] == "dns"])
+        self.assertTrue(f["ok"])
+
+    def test_dns_from_prometheus(self):
+        over = {"probe_success": HEALTHY["probe"], "pihole_status": HEALTHY["status"],
+                "probe_dns_duration": HEALTHY["cached"], "pihole_ads": HEALTHY["blocked"],
+                "pihole_request_rate": HEALTHY["qps"], "pihole_forward": HEALTHY["upstream"]}
+
+        def ranged(promql):
+            return qps_trend("dns1", "dns2") if "pihole_request_rate" in promql else query_range(promql)
+        f = build_feed(fake(over), ranged, CONFIG)
+        self.assertEqual([(d["name"], d["up"], d["qps"]) for d in f["dns"]], [("dns1", True, 2.8), ("dns2", True, 0.9)])
+
+    def test_dns_feed_stays_under_limit(self):
+        disks = [fs(100 * GB, (100 - i * 2) * GB, f"/dev/sd{i}", "/mnt/" + "x" * 60 + str(i)) for i in range(40)]
+        f = build_feed(fake(disks=disks), query_range, CONFIG)
+        f["dns"] = [{"name": "x" * 64, "up": True, "cached_ms": 123.4, "blocked_pct": 99.9, "qps": 1234.5,
+                     "upstream_ms": 123.4, "trend_qps": [1234.5] * 30} for _ in range(2)]
+        self.assertLess(len(encode_feed(f)), MAX_FEED_BYTES)
 
 
 if __name__ == "__main__":

@@ -32,6 +32,19 @@ NET = 'sum(rate(node_network_%s_bytes_total{device!~"lo|veth.*|docker.*|br-.*"}[
 DISK_IO = 'sum(rate(node_disk_%s_bytes_total{device!~"loop.*|dm-.*|md.*|zd.*|zram.*|sr.*"}[2m]))'
 LOAD = "max(node_load1)"
 UPTIME = "max(node_time_seconds - node_boot_time_seconds)"
+MAX_DNS = 2
+DNS_PROBE = 'min by (instance) (probe_success{job="dns-probe"})'
+DNS_STATUS = "min by (instance) (pihole_status)"
+# Single probes spike to 100 ms; the median of the last ~5 keeps the screen and alert steady.
+DNS_CACHED = ('1000 * max by (instance) (quantile_over_time(0.5, '
+              'probe_dns_duration_seconds{job="dns-probe",kind="cached",phase="request"}[10m]))')
+DNS_BLOCKED = "max by (instance) (pihole_ads_percentage_today)"
+DNS_QPS = "sum by (instance) (pihole_request_rate)"
+# Unused upstreams report 0, which would drag the average down.
+DNS_UP_MS = ('1000 * avg by (instance) '
+             '(pihole_forward_destinations_responsetime{destination!~"cache|blocklist"} > 0)')
+DNS_QUERIES = {"probe": DNS_PROBE, "status": DNS_STATUS, "cached": DNS_CACHED,
+               "blocked": DNS_BLOCKED, "qps": DNS_QPS, "upstream": DNS_UP_MS}
 
 
 def _number(text):
@@ -84,6 +97,22 @@ def _series(result):
     return [_number(v) for _, v in result[0]["values"]][-TREND_POINTS:]
 
 
+def _by_instance(result):
+    return {r["metric"]["instance"]: _number(r["value"][1]) for r in result if "instance" in r["metric"]}
+
+
+def _dns(results, trend):
+    """One row per Pi-hole. Down means its probe failed or is missing, or blocking is off."""
+    values = {key: _by_instance(results.get(key, [])) for key in DNS_QUERIES}
+    trends = {r["metric"]["instance"]: [_number(v) for _, v in r["values"]][-TREND_POINTS:]
+              for r in trend if "instance" in r["metric"]}
+    names = sorted(set().union(*values.values()))[:MAX_DNS]
+    return [{"name": n[:16], "up": values["probe"].get(n) == 1 and values["status"].get(n) == 1,
+             "cached_ms": values["cached"].get(n), "blocked_pct": values["blocked"].get(n),
+             "qps": values["qps"].get(n), "upstream_ms": values["upstream"].get(n),
+             "trend_qps": trends.get(n, [])} for n in names]
+
+
 def find_alerts(feed, thresholds):
     found = []
 
@@ -99,6 +128,11 @@ def find_alerts(feed, thresholds):
     check(feed["mem"], "mem", "server", "Memory")
     for d in feed["disks"]:
         check(d["pct"], "disk", "disks", d["mount"])
+    for d in feed.get("dns", []):
+        if not d["up"]:
+            found.append({"screen": "dns", "sev": "crit", "text": f"{d['name']} down"})
+        elif d["cached_ms"] is not None and d["cached_ms"] > thresholds.get("dns_ms", 50):
+            found.append({"screen": "dns", "sev": "warn", "text": f"{d['name']} slow"})
     return sorted(found, key=lambda a: a["sev"] != "crit")
 
 
@@ -119,6 +153,7 @@ def build_feed(query, query_range, config):
         "t_tx": lambda: _series(query_range(NET % "transmit")),
         "t_read": lambda: _series(query_range(DISK_IO % "read")),
         "t_write": lambda: _series(query_range(DISK_IO % "written")),
+        "dns": lambda: _dns({k: query(q) for k, q in DNS_QUERIES.items()}, query_range(DNS_QPS)),
     }
     out, good = {}, 0
     with ThreadPoolExecutor(len(jobs)) as pool:
@@ -137,6 +172,7 @@ def build_feed(query, query_range, config):
         "net": {"rx_bps": out["rx"], "tx_bps": out["tx"]},
         "disk_io": {"read_bps": out["read"], "write_bps": out["write"]},
         "trend": {k: out["t_" + k] or [] for k in ("cpu", "mem", "rx", "tx", "read", "write")},
+        "dns": out["dns"] or [],
     }
     feed["alerts"] = find_alerts(feed, config["thresholds"])
     return feed
