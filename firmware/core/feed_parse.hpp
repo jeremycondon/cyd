@@ -42,6 +42,12 @@ inline bool parse_feed(const char* data, size_t len, Model& out) {
   trend("write", m.trend_write);
   for (JsonVariantConst a : doc["alerts"].as<JsonArrayConst>())
     m.alerts.push_back({text(a["screen"]), text(a["sev"]) == "crit", text(a["text"])});
+  for (JsonVariantConst d : doc["dns"].as<JsonArrayConst>()) {
+    DnsServer s{text(d["name"]), d["up"] == true, number(d["cached_ms"]), number(d["blocked_pct"]),
+                number(d["qps"]), number(d["upstream_ms"])};
+    for (JsonVariantConst v : d["trend_qps"].as<JsonArrayConst>()) s.trend_qps.push_back(number(v));
+    m.dns.push_back(std::move(s));
+  }
   if (JsonObjectConst c = doc["claude"]) {
     Claude k;
     k.state = text(c["state"]);

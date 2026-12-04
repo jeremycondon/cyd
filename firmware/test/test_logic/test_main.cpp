@@ -63,6 +63,11 @@ void test_feed_claude(){ Model m; parse(kFeed,m); TEST_ASSERT_FALSE(m.claude.has
   TEST_ASSERT_TRUE(parse(swapped("\"v\":1","\"v\":1,\"claude\":{\"state\":\"running\",\"running\":2,\"waiting\":0,\"five_pct\":42,\"five_reset_s\":60,\"week_pct\":null}"),m));
   TEST_ASSERT_EQUAL_STRING("running",m.claude->state.c_str()); TEST_ASSERT_EQUAL(2,m.claude->running); TEST_ASSERT_EQUAL_FLOAT(42.f,*m.claude->five_pct); TEST_ASSERT_FALSE(m.claude->week_pct.has_value()); }
 void test_feed_disk_sub(){ Model m; parse(swapped("\"pct\":71.0","\"pct\":71.0,\"sub\":true"),m); TEST_ASSERT_TRUE(m.disks[0].sub); }
+void test_feed_dns(){ Model m; TEST_ASSERT_TRUE(parse(swapped("\"v\":1","\"v\":1,\"dns\":[{\"name\":\"dns1\",\"up\":true,\"cached_ms\":1.3,\"blocked_pct\":null,\"qps\":2.8,\"upstream_ms\":12,\"trend_qps\":[1,null]}]"),m));
+  TEST_ASSERT_EQUAL(1,m.dns.size()); const DnsServer& d=m.dns[0]; TEST_ASSERT_EQUAL_STRING("dns1",d.name.c_str()); TEST_ASSERT_TRUE(d.up);
+  TEST_ASSERT_EQUAL_FLOAT(1.3f,*d.cached_ms); TEST_ASSERT_FALSE(d.blocked_pct.has_value()); TEST_ASSERT_EQUAL_FLOAT(2.8f,*d.qps); TEST_ASSERT_EQUAL_FLOAT(12.f,*d.upstream_ms);
+  TEST_ASSERT_EQUAL(2,d.trend_qps.size()); TEST_ASSERT_FALSE(d.trend_qps[1].has_value());
+  TEST_ASSERT_TRUE(parse(kFeed,m)); TEST_ASSERT_TRUE(m.dns.empty()); }
 void test_nav_manual_ignores_alerts(){ Nav n=nav3(false); std::vector<Alert> a{{"disks",true,"x"}}; TEST_ASSERT_EQUAL(0,n.tick(0,a)); n.tap(1); TEST_ASSERT_EQUAL(1,n.tick(99999,a)); }
 
 static Claude cl(int running,int waiting){ Claude c; c.running=running; c.waiting=waiting; return c; }
@@ -108,7 +113,7 @@ int main() {
   RUN_TEST(test_nav_ignores_alert_for_unknown_screen);
   RUN_TEST(test_nav_without_auto_cycle_stays);
   RUN_TEST(test_feed_claude);
-  RUN_TEST(test_feed_disk_sub);
+  RUN_TEST(test_feed_disk_sub); RUN_TEST(test_feed_dns);
   RUN_TEST(test_nav_manual_ignores_alerts);
   RUN_TEST(test_notice_quiet_at_start);
   RUN_TEST(test_notice_finished_for_60s);
