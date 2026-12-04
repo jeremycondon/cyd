@@ -1,4 +1,5 @@
 import json
+import time
 import unittest
 
 from cyd_bridge import DNS_CACHED, DNS_UP_MS, MAX_FEED_BYTES, _dns, build_feed, encode_feed, find_alerts
@@ -173,6 +174,22 @@ class Dns(unittest.TestCase):
         d = dns(probe=per(dns1=1))
         self.assertTrue(d["dns1"]["up"])
         self.assertFalse(d["dns2"]["up"])
+
+    def test_dns_missing_status_is_not_down(self):
+        # a dead exporter must not look like both Pi-holes failing
+        self.assertTrue(dns(status=per(dns2=1))["dns1"]["up"])
+
+    def test_dns_queries_run_in_parallel(self):
+        def slow(promql):
+            time.sleep(0.3)
+            return fake()(promql)
+
+        def slow_range(promql):
+            time.sleep(0.3)
+            return query_range(promql)
+        start = time.monotonic()
+        build_feed(slow, slow_range, CONFIG)
+        self.assertLess(time.monotonic() - start, 1.0)
 
     def test_dns_upstream_ignores_zero(self):
         self.assertIn("> 0", DNS_UP_MS)

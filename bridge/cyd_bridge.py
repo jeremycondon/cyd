@@ -102,12 +102,13 @@ def _by_instance(result):
 
 
 def _dns(results, trend):
-    """One row per Pi-hole. Down means its probe failed or is missing, or blocking is off."""
+    """One row per Pi-hole. Down means its probe failed or is missing, or blocking is off. A missing
+    status is not down: that is the exporter's trouble, and the probe already catches a dead resolver."""
     values = {key: _by_instance(results.get(key, [])) for key in DNS_QUERIES}
     trends = {r["metric"]["instance"]: [_number(v) for _, v in r["values"]][-TREND_POINTS:]
               for r in trend if "instance" in r["metric"]}
     names = sorted(set().union(*values.values()))[:MAX_DNS]
-    return [{"name": n[:16], "up": values["probe"].get(n) == 1 and values["status"].get(n) == 1,
+    return [{"name": n[:16], "up": values["probe"].get(n) == 1 and values["status"].get(n, 1) == 1,
              "cached_ms": values["cached"].get(n), "blocked_pct": values["blocked"].get(n),
              "qps": values["qps"].get(n), "upstream_ms": values["upstream"].get(n),
              "trend_qps": trends.get(n, [])} for n in names]
@@ -153,7 +154,8 @@ def build_feed(query, query_range, config):
         "t_tx": lambda: _series(query_range(NET % "transmit")),
         "t_read": lambda: _series(query_range(DISK_IO % "read")),
         "t_write": lambda: _series(query_range(DISK_IO % "written")),
-        "dns": lambda: _dns({k: query(q) for k, q in DNS_QUERIES.items()}, query_range(DNS_QPS)),
+        **{"dns_" + k: (lambda q=q: query(q)) for k, q in DNS_QUERIES.items()},
+        "dns_trend": lambda: query_range(DNS_QPS),
     }
     out, good = {}, 0
     with ThreadPoolExecutor(len(jobs)) as pool:
@@ -165,6 +167,9 @@ def build_feed(query, query_range, config):
         except Exception as e:  # one bad query must not take down the feed
             logging.warning("%s: %s", name, e)
             out[name] = None
+    # One failed DNS query leaves the list empty, so Prometheus trouble never reads as a Pi-hole outage.
+    dns = [out["dns_" + k] for k in DNS_QUERIES] + [out["dns_trend"]]
+    dns = [] if None in dns else _dns(dict(zip(DNS_QUERIES, dns)), out["dns_trend"])
     feed = {
         "v": 1, "ok": good > 0, "host": config["host"],
         "cpu": out["cpu"], "mem": out["mem"], "load1": out["load1"], "uptime_s": out["uptime_s"],
@@ -172,7 +177,7 @@ def build_feed(query, query_range, config):
         "net": {"rx_bps": out["rx"], "tx_bps": out["tx"]},
         "disk_io": {"read_bps": out["read"], "write_bps": out["write"]},
         "trend": {k: out["t_" + k] or [] for k in ("cpu", "mem", "rx", "tx", "read", "write")},
-        "dns": out["dns"] or [],
+        "dns": dns,
     }
     feed["alerts"] = find_alerts(feed, config["thresholds"])
     return feed
