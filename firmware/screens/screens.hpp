@@ -15,6 +15,7 @@ extern const Screen kOverviewScreen;
 extern const Screen kServerScreen;
 extern const Screen kIoScreen;
 extern const Screen kDisksScreen;
+extern const Screen kDnsScreen;
 
 // Called when the sun button on the overview is tapped. Runs outside the button's own event, so it
 // may rebuild the screen.

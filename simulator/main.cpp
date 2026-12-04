@@ -1,4 +1,4 @@
-// Mac preview of the device screens. Keys: 1-5 screen, F finished, W waiting, T theme, N no data, A sample alert, Q quit.
+// Mac preview of the device screens. Keys: 1-6 screen, F finished, W waiting, T theme, N no data, A sample alert, Q quit.
 // `--shots DIR` writes a BMP of every screen in both themes and exits.
 #include <SDL2/SDL.h>
 #include <lvgl.h>
@@ -20,6 +20,8 @@ static void flush(lv_display_t* d, const lv_area_t* a, uint8_t* px) {
     for (int x = a->x1; x <= a->x2; x++) frame[y * W + x] = *src++;
   lv_display_flush_ready(d);
 }
+
+static size_t dns_count = 2;  // the shots also draw a single Pi-hole
 
 static Model sample(bool alert) {
   Model m;
@@ -43,7 +45,14 @@ static Model sample(bool alert) {
   c.state = alert ? "waiting" : "running", c.running = 1, c.waiting = alert;
   c.five_pct = 42.f, c.five_reset_s = 7800.f, c.week_pct = 84.f, c.week_reset_s = 190000.f, c.age_s = 240.f;
   m.claude = c;
-  if (alert) m.alerts = {{"disks", true, "tank 96%"}};
+  DnsServer d1{"dns1", true, 1.3f, 15.5f, 2.8f, 12.f}, d2{"dns2", !alert, 3.2f, 9.8f, 0.9f, 17.f};
+  for (int i = 0; i < 30; i++) {
+    d1.trend_qps.push_back(2.5f + 1.5f * std::sin(i * .5f));
+    d2.trend_qps.push_back(0.8f + 0.4f * std::cos(i * .7f));
+  }
+  m.dns = {d1, d2};
+  m.dns.resize(dns_count);
+  if (alert) m.alerts = {{"disks", true, "tank 96%"}, {"dns", true, "dns2 down"}};
   return m;
 }
 
@@ -151,6 +160,8 @@ int main(int argc, char** argv) {
       for (size_t i = 0; i < pkg.screens.size(); i++) show(i, false), save(pkg.screens[i].id);
       show(index_of("overview"), true), save("overview-alert");
       show(index_of("disks"), true), save("disks-alert");
+      show(index_of("dns"), true), save("dns-alert");
+      dns_count = 1, show(index_of("dns"), false), save("dns-one"), dns_count = 2;
       show(-1, false), save("nodata");
       notice_show(Notice::Waiting, *theme), show(1, false), save("waiting");
       notice_show(Notice::Finished, *theme), show(0, false), save("finished");
