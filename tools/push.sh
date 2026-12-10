@@ -1,12 +1,13 @@
 #!/bin/bash
 # Build, sign and send firmware: tools/push.sh <device-name-or-ip> [signed-image]
+# PKG picks the package: rack (default) or desk.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 device="${1:?usage: tools/push.sh <device-name-or-ip> [image]}"
 key="${CYD_OTA_KEY:-$HOME/.config/cyd/ota_private.pem}"
 core="${PLATFORMIO_CORE_DIR:-$HOME/.platformio}"
 image="${2:-}"
-env_name="${CYD_ENV:-cyd28_st7789}"
+env_name="${PKG:-rack}"
 if [ -z "$image" ]; then
   uvx --python 3.12 platformio run -d firmware -e "$env_name"
   image="firmware/.pio/build/$env_name/firmware.signed.bin"

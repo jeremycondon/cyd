@@ -1,6 +1,6 @@
 #pragma once
 #include "package.hpp"
 
-inline Package make_package() {
-  return {"rack", {kOverviewScreen, kServerScreen, kDisksScreen}, true, &kPaperTheme};
+inline Package rack_package() {
+  return {"rack", {kOverviewScreen, kServerScreen, kIoScreen, kDisksScreen, kDnsScreen}, true, &kPaperTheme, 15000};
 }

@@ -1,5 +1,5 @@
 {
   "host": "tank",
   "packages": ["rack"],
-  "thresholds": {"disk": [85, 95], "mem": [90, 97], "cpu": [90, 98]}
+  "thresholds": {"disk": [85, 95], "mem": [90, 97], "cpu": [90, 98], "dns_ms": 50}
 }

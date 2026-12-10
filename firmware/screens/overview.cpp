@@ -2,7 +2,7 @@
 
 namespace {
 const Theme* th;
-lv_obj_t *host, *up, *value[3], *bars[3], *net, *banner, *banner_text;
+lv_obj_t *host, *up, *value[3], *bars[3], *net, *disk_line, *banner, *banner_text;
 
 void (*toggle)() = nullptr;
 
@@ -38,13 +38,14 @@ void create(lv_obj_t* p, const Theme& t) {
   sun_button(p, t);
   const char* names[] = {"CPU", "MEMORY", "DISK"};
   for (int i = 0; i < 3; i++) {
-    lv_obj_t* card = ui::box(p, 8 + i * 102, 50, 98, 100, t.card);
+    lv_obj_t* card = ui::box(p, 8 + i * 102, 46, 98, 96, t.card);
     ui::label(card, 10, 8, &lv_font_montserrat_14, t.muted, names[i]);
     value[i] = ui::label(card, 10, 32, &lv_font_montserrat_28, t.text);
     bars[i] = ui::bar(card, 10, 78, 78, 10, t);
   }
-  net = ui::label(p, 10, 160, &lv_font_montserrat_14, t.muted);
-  banner = ui::box(p, 8, 188, 304, 44, t.card);
+  net = ui::label(p, 10, 150, &lv_font_montserrat_14, t.muted);
+  disk_line = ui::label(p, 10, 168, &lv_font_montserrat_14, t.muted);
+  banner = ui::box(p, 8, 192, 304, 42, t.card);
   banner_text = ui::label(banner, 0, 0, &lv_font_montserrat_20, t.text);
   lv_obj_set_width(banner_text, 288);
   lv_label_set_long_mode(banner_text, LV_LABEL_LONG_DOT);
@@ -68,9 +69,9 @@ void update(const Model& m) {
   }
   char load[16] = "--";
   if (m.load1) snprintf(load, sizeof(load), "%.1f", *m.load1);
-  std::string line = std::string(LV_SYMBOL_DOWN " ") + ui::rate(m.rx_bps) + "   " LV_SYMBOL_UP " " +
-                     ui::rate(m.tx_bps) + "   load " + load;
-  lv_label_set_text(net, line.c_str());
+  lv_label_set_text(net, ("Net   " LV_SYMBOL_DOWN " " + ui::rate(m.rx_bps) + "   " LV_SYMBOL_UP " " +
+                          ui::rate(m.tx_bps) + "   load " + load).c_str());
+  lv_label_set_text(disk_line, ("Disk  R " + ui::rate(m.read_bps) + "   W " + ui::rate(m.write_bps)).c_str());
   if (m.alerts.empty()) {
     lv_obj_set_style_bg_color(banner, ui::c(th->card), 0);
     lv_obj_set_style_text_color(banner_text, ui::c(th->muted), 0);

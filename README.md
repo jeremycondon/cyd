@@ -14,7 +14,7 @@ Needs [uv](https://docs.astral.sh/uv/); PlatformIO is fetched on first use.
 Hold BOOT for 5 seconds while running to clear WiFi and settings.
 
 ## Update over WiFi
-`make push DEVICE=cyd-desk` builds, signs and sends. A name becomes `<name>.local`; an IP address also works.
+`make push DEVICE=cyd-desk PKG=desk` (or `PKG=rack`, the default) builds, signs and sends. A name becomes `<name>.local`; an IP address also works.
 An image is kept only once it joins WiFi. One that crashes or cannot join within 10 minutes rolls back.
 Pushing fails with an error if the device refuses the image.
 

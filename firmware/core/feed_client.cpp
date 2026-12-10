@@ -9,7 +9,6 @@
 #include "feed_parse.hpp"
 
 namespace {
-constexpr uint32_t kPollMs = 15000;
 constexpr uint32_t kTimeoutMs = 4000;
 
 std::mutex lock;
@@ -18,6 +17,7 @@ uint32_t latest_ms = 0;
 bool fresh = false;
 std::string host, path;
 uint16_t port = 80;
+uint32_t poll_every = 15000;
 
 // HTTPClient would link the whole TLS stack, so this is a bare HTTP/1.0 GET.
 std::string get() {
@@ -69,12 +69,13 @@ void fetch() {
 void task(void*) {
   for (;;) {
     if (WiFi.status() == WL_CONNECTED) fetch();
-    vTaskDelay(pdMS_TO_TICKS(WiFi.status() == WL_CONNECTED ? kPollMs : 1000));
+    vTaskDelay(pdMS_TO_TICKS(WiFi.status() == WL_CONNECTED ? poll_every : 1000));
   }
 }
 }  // namespace
 
-void feed_begin(const std::string& bridge_url, const char* package) {
+void feed_begin(const std::string& bridge_url, const char* package, uint32_t poll_ms) {
+  poll_every = poll_ms;
   std::string rest = bridge_url.substr(bridge_url.find("://") + 3);
   host = rest.substr(0, rest.find('/'));
   size_t colon = host.find(':');
